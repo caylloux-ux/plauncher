@@ -3,6 +3,8 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def buildNumber = (project.findProperty('buildNum') ?: '1').toString().toInteger()
+
 android {
     namespace 'com.plauncher.mobile'
     compileSdk 34
@@ -11,8 +13,22 @@ android {
         applicationId "com.plauncher.mobile"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "0.1.0"
+        // build number given by the CI (github.run_number): always higher than the previous build
+        versionCode buildNumber
+        versionName "0.1.1"
+    }
+
+    signingConfigs {
+        debug {
+            // stable key, decoded from plauncher.jks.b64 by the workflow: updates install over the old app
+            def ks = file('plauncher.jks')
+            if (ks.exists()) {
+                storeFile ks
+                storePassword 'plauncher'
+                keyAlias 'plauncher'
+                keyPassword 'plauncher'
+            }
+        }
     }
 
     buildTypes {

@@ -33,6 +33,38 @@ class Store(private val ctx: Context) {
         get() = sp.getString("rooms", "") ?: ""
         set(v) { sp.edit().putString("rooms", v).apply() }
 
+    var bgv: Long
+        get() = sp.getLong("bgv", 0)
+        set(v) { sp.edit().putLong("bgv", v).apply() }
+    var pend: String
+        get() = sp.getString("pend", "") ?: ""
+        set(v) { sp.edit().putString("pend", v).apply() }
+
+    // edits waiting to be sent to the PC (id, field, value)
+    @Synchronized
+    fun addPend(id: String, f: String, v: String) {
+        pend = pend + id + "\t" + f + "\t" + enc(v) + "\n"
+    }
+
+    @Synchronized
+    fun drainPend(): List<Array<String>> {
+        val res = mutableListOf<Array<String>>()
+        for (l in pend.split("\n")) {
+            val p = l.split("\t")
+            if (p.size < 3) continue
+            res.add(arrayOf(p[0], p[1], try { dec(p[2]) } catch (e: Exception) { "" }))
+        }
+        pend = ""
+        return res
+    }
+
+    @Synchronized
+    fun requeue(list: List<Array<String>>) {
+        val sb = StringBuilder()
+        for (p in list) sb.append(p[0]).append('\t').append(p[1]).append('\t').append(enc(p[2])).append('\n')
+        pend = sb.toString() + pend
+    }
+
     val cid: String
         get() {
             var c = sp.getString("cid", "") ?: ""
@@ -46,7 +78,7 @@ class Store(private val ctx: Context) {
     fun linked(): Boolean = ips.isNotEmpty() && tok.isNotEmpty()
 
     fun unlink() {
-        sp.edit().remove("ips").remove("tok").remove("lib").apply()
+        sp.edit().remove("ips").remove("tok").remove("lib").remove("bgv").remove("pend").apply()
     }
 
     fun loadRooms(): MutableList<Room> {

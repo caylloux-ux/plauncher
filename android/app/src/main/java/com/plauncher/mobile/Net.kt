@@ -7,6 +7,10 @@ import java.net.URLEncoder
 
 object Net {
     const val CHAT_TXT = "https://raw.githubusercontent.com/caylloux-ux/plauncher/main/chat.txt"
+    const val UA = "PLauncherMobile/0.1"
+
+    @Volatile
+    var okIp = ""
 
     fun get(url: String, timeout: Int): String? {
         return try {
@@ -15,7 +19,7 @@ object Net {
             c.connectTimeout = timeout
             c.readTimeout = timeout
             c.requestMethod = "GET"
-            c.setRequestProperty("User-Agent", "PLauncherMobile/0.1.0")
+            c.setRequestProperty("User-Agent", UA)
             val code = c.responseCode
             val txt = if (code in 200..299) c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() } else null
             c.disconnect()
@@ -32,21 +36,77 @@ object Net {
         return if (u.startsWith("https://script.google.com/")) u else null
     }
 
-    // library + stats from the PC, on the local network
-    fun fetchLib(ips: String, port: Int, tok: String): String? {
-        for (ip in ips.split(",")) {
-            if (ip.isBlank()) continue
-            val r = get("http://" + ip.trim() + ":" + port + "/plauncher?t=" + tok, 3500)
-            if (r != null) {
-                try {
-                    val j = JSONObject(r)
-                    if (j.has("err")) continue
-                    return r
-                } catch (e: Exception) {
+    private fun ipList(ips: String): List<String> {
+        val l = ips.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+        val ok = okIp
+        if (ok.isNotEmpty() && l.remove(ok)) l.add(0, ok)
+        return l
+    }
+
+    // GET on the PC (local network); null when unreachable or refused
+    fun pcBytes(st: Store, path: String, query: String, timeout: Int): ByteArray? {
+        for (ip in ipList(st.ips)) {
+            try {
+                val c = URL("http://" + ip + ":" + st.port + path + "?t=" + st.tok + query).openConnection() as HttpURLConnection
+                c.connectTimeout = timeout
+                c.readTimeout = timeout * 2
+                c.setRequestProperty("User-Agent", UA)
+                val code = c.responseCode
+                if (code in 200..299) {
+                    val b = c.inputStream.use { it.readBytes() }
+                    c.disconnect()
+                    okIp = ip
+                    return b
                 }
+                c.disconnect()
+                if (code == 404) return null
+            } catch (e: Exception) {
             }
         }
         return null
+    }
+
+    fun pcPost(st: Store, path: String, body: ByteArray, timeout: Int): String? {
+        for (ip in ipList(st.ips)) {
+            try {
+                val c = URL("http://" + ip + ":" + st.port + path + "?t=" + st.tok).openConnection() as HttpURLConnection
+                c.connectTimeout = timeout
+                c.readTimeout = timeout * 3
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("User-Agent", UA)
+                c.setRequestProperty("Content-Type", "application/octet-stream")
+                c.setFixedLengthStreamingMode(body.size)
+                c.outputStream.use { it.write(body) }
+                val code = c.responseCode
+                val txt = if (code in 200..299) c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() } else null
+                c.disconnect()
+                if (txt != null) {
+                    okIp = ip
+                    return txt
+                }
+            } catch (e: Exception) {
+            }
+        }
+        return null
+    }
+
+    // library + stats from the PC
+    fun fetchLib(st: Store): String? {
+        val b = pcBytes(st, "/plauncher", "", 3500) ?: return null
+        return try {
+            val s = String(b, Charsets.UTF_8)
+            val j = JSONObject(s)
+            if (j.has("err")) null else s
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun pcSet(st: Store, id: String, f: String, v: String): Boolean {
+        val body = "id=" + URLEncoder.encode(id, "UTF-8") + "&f=" + f + "&v=" + URLEncoder.encode(v, "UTF-8")
+        val r = pcPost(st, "/plauncher/set", body.toByteArray(Charsets.UTF_8), 4000)
+        return r != null && r.contains("ok")
     }
 
     fun send(relay: String, rid: String, data: String): Boolean {
