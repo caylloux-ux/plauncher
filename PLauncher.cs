@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.0.11.0")]
-[assembly: AssemblyFileVersion("0.0.11.0")]
+[assembly: AssemblyVersion("0.0.12.0")]
+[assembly: AssemblyFileVersion("0.0.12.0")]
 
 class App
 {
@@ -153,7 +153,9 @@ partial class Canvas : Control
             if (File.Exists(ico0)) File.Copy(ico0, Path.Combine(dir, "PLauncher.ico"), true);
         }
         catch { }
+        lite = File.Exists(Path.Combine(dir, "lite.txt"));
         LoadDb();
+        if (lite) { animKeep = animLv; animLv = 0; }
         ApplyTheme();
         timer = new Timer();
         timer.Interval = 16;
@@ -167,8 +169,8 @@ partial class Canvas : Control
         InitExtras();
         InitV4();
         InitV5();
-        InitV6();
-        InitV7();
+        if (!lite) { InitV6(); InitV7(); }
+        if (lite) tab = 1;
     }
 
     // ================= helpers =================
@@ -528,7 +530,7 @@ partial class Canvas : Control
             var sb = new StringBuilder();
             sb.AppendLine("&" + Environment.UserName.Replace('|', ' ') + "|" + Environment.MachineName.Replace('|', ' ') + "|" + Ver + "|" + created);
             sb.AppendLine("#" + (dark ? "1" : "0") + "|" + (info ? "1" : "0") + "|" + Main.Col);
-            sb.AppendLine("$" + (shrink ? "1" : "0") + "|" + (showBar ? "1" : "0") + "|" + animLv + "|" + (wheelTrans ? "1" : "0") +
+            sb.AppendLine("$" + (shrink ? "1" : "0") + "|" + (showBar ? "1" : "0") + "|" + (lite ? animKeep : animLv) + "|" + (wheelTrans ? "1" : "0") +
                           "|" + (sortPlay ? "1" : "0") + "|" + (usbWatch ? "1" : "0") + "|" + (perfOn ? "1" : "0") + "|" + (scanDone ? "1" : "0") + "|" + PlatBits() + "|" + (padOn ? "1" : "0"));
             foreach (var gp in groups) sb.AppendLine("@" + gp.Id + "|" + gp.Col);
             foreach (var a in apps)
@@ -1534,6 +1536,7 @@ partial class Canvas : Control
     void DrawSettings(Graphics g)
     {
         if (!setOpen || rSet.IsEmpty) return;
+        if (lite) { DrawSetLite(g); return; }
         var P = rSet;
         Color gold = Color.FromArgb(240, 190, 60);
         using (var p = RA(P, 18))
@@ -1583,7 +1586,7 @@ partial class Canvas : Control
         Txt(g, "0 s", fS, cSub, new RectangleF(tx0 - 8, ty + 12, 40, 16), sfLM);
         Txt(g, "5 s", fS, cSub, new RectangleF(tx1 - 32, ty + 12, 40, 16), sfRM);
 
-        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 828, iw, 20), sfLM);
+        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 866, iw, 20), sfLM);
         using (var p = RA(rUpd, 12))
         {
             using (var b = new SolidBrush(updHot ? Color.FromArgb(40, gold) : Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
@@ -1598,7 +1601,7 @@ partial class Canvas : Control
         if (!updBusy)
             Txt(g, "ou clique pour le choisir", fS, cSub, new RectangleF(rUpd.X, rUpd.Y + 30, rUpd.Width, 16), sfCM);
         if (updMsg != null)
-            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 914, iw, 16), sfLM);
+            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 952, iw, 16), sfLM);
         DrawSettingsExtra(g, P, ix, iw, y0, gold, dk);
         g.Restore(stS);
     }
@@ -2235,7 +2238,8 @@ partial class Canvas : Control
     void LayoutSet()
     {
         if (!setOpen) { rSet = Rectangle.Empty; return; }
-        const int content = 968;
+        if (lite) { LayoutSetLite(); return; }
+        const int content = 1006;
         int w = 312;
         int x = Math.Max(M, Math.Min(rGear.Right - w, VW - M - w));
         int y = rMenu.Bottom + 8;
@@ -2249,7 +2253,7 @@ partial class Canvas : Control
         rSwBar = new Rectangle(x + w - 16 - 44, y0 + 66, 44, 26);
         rSwWheel = new Rectangle(x + w - 16 - 44, y0 + 104, 44, 26);
         rSlider = new Rectangle(ix + 6, y0 + 170, iw - 12, 24);
-        rUpd = new Rectangle(ix, y0 + 852, iw, 56);
+        rUpd = new Rectangle(ix, y0 + 890, iw, 56);
         rSwDark = new Rectangle(x + w - 16 - 44, y0 + 226, 44, 26);
         rSwSort = new Rectangle(x + w - 16 - 44, y0 + 264, 44, 26);
         rSwStart = new Rectangle(x + w - 16 - 44, y0 + 302, 44, 26);
@@ -2622,6 +2626,7 @@ partial class Canvas : Control
 
     void HandleSettingsClick(Point pt)
     {
+        if (lite) { LiteSetClick(pt); return; }
         if (!rSet.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; Invalidate(); return; }
         if (rSegA.Contains(pt)) shrink = false;
         else if (rSegB.Contains(pt)) shrink = true;
@@ -2797,6 +2802,17 @@ partial class Canvas : Control
     void ShowMenu(App a, Point pt)
     {
         var m = new ContextMenuStrip();
+        if (lite)
+        {
+            m.Items.Add("Lancer", null, (s, x) => Launch(a));
+            m.Items.Add("Renommer", null, (s, x) => Rename(a));
+            m.Items.Add("Icône par défaut", null, (s, x) => SetIcon(a, null));
+            m.Items.Add("Ouvrir l'emplacement", null, (s, x) => Locate(a));
+            m.Items.Add("Jeter à la corbeille", null, (s, x) => { var one = new List<App>(); one.Add(a); Throw(one); });
+            m.Closed += (s, x) => m.BeginInvoke((Action)m.Dispose);
+            m.Show(this, new Point((int)(pt.X * ds), (int)(pt.Y * ds)));
+            return;
+        }
         m.Items.Add("Lancer", null, (s, x) => Launch(a));
         m.Items.Add(a.Fav ? "Retirer des favoris" : "Ajouter aux favoris", null, (s, x) => { a.Fav = !a.Fav; Relayout(); Save(); });
         var pm = new ToolStripMenuItem("Plateforme");
@@ -3058,7 +3074,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.0.11";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.0.12";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -3114,7 +3130,7 @@ partial class Canvas
         srchBox.Font = new Font(fam, 13f * ds, FontStyle.Regular, GraphicsUnit.Pixel);
         srchBox.BackColor = cField; srchBox.ForeColor = cText;
         InitFonts();
-        LoadBg();
+        if (!lite) LoadBg();
         srchBox.TextChanged += (s, e) => { qry = srchBox.Text.Trim().ToLowerInvariant(); if (qry.Length > 0 && tab == 0) tab = 1; Relayout(); };
         srchBox.GotFocus += (s, e) => Invalidate(Rectangle.Inflate(rSearch, 6, 6));
         srchBox.LostFocus += (s, e) => Invalidate(Rectangle.Inflate(rSearch, 6, 6));
@@ -3135,7 +3151,7 @@ partial class Canvas
         HandleCreated += (s, e) => BeginInvoke((Action)(() =>
         {
             try { SendMessage(srchBox.Handle, 0x1501, (IntPtr)1, "Rechercher un jeu ou logiciel…"); } catch { }
-            if (!scanDone) { scanDone = true; Save(); StartScan(true); }
+            if (!scanDone && !lite) { scanDone = true; Save(); StartScan(true); }
         }));
     }
 
@@ -3917,7 +3933,7 @@ partial class Canvas
 
     void PerfStart(App a, Process p)
     {
-        if (!perfOn || p == null) return;
+        if (!perfOn || lite || p == null) return;
         try
         {
             var s = new PerfS();
@@ -4417,7 +4433,7 @@ partial class Canvas
         if (detailApp == null && apps.Count > 0) SetSel(LastPlayed());
         palGrp = null;
         int W = VW, H = VH;
-        sideW = Math.Max(240, Math.Min(360, (int)(W * 0.32f)));
+        sideW = lite ? 0 : Math.Max(240, Math.Min(360, (int)(W * 0.32f)));
         rMenu = new Rectangle(0, 0, W, navH);
         rSide = new Rectangle(W - sideW, navH, sideW, Math.Max(0, H - navH));
         int mainW = W - sideW;
@@ -4429,11 +4445,16 @@ partial class Canvas
         rLink = new Rectangle(rBin.X - 4 - bsz, y, bsz, BtnH);
         rRoul = new Rectangle(rLink.X - 4 - bsz, y, bsz, BtnH);
         rHub = new Rectangle(rRoul.X - 4 - bsz, y, bsz, BtnH);
+        if (lite)
+        {
+            rAvatar = Rectangle.Empty; rLink = Rectangle.Empty; rRoul = Rectangle.Empty; rHub = Rectangle.Empty;
+            rBin = new Rectangle(rGear.X - 8 - 44, y, 44, BtnH);
+        }
         rDark = Rectangle.Empty; rInfo = Rectangle.Empty; rDel = Rectangle.Empty; rPanel = Rectangle.Empty;
         LayoutNav();
 
         int top;
-        if (tab == 1)
+        if (tab == 1 && !lite)
         {
             int fy = navH + 16;
             rFavF = new Rectangle(ML, fy, 108, 30);
@@ -4472,7 +4493,7 @@ partial class Canvas
         sy = Math.Max(0, Math.Min(sy, maxSy));
         rView = scroll ? new Rectangle(0, top, mainW, avail) : Rectangle.Empty;
         rBgBtn = new Rectangle(mainW - ML - 34, navH + 16, 34, 30);
-        if (tab >= 2) rBgBtn = Rectangle.Empty;
+        if (tab >= 2 || lite) rBgBtn = Rectangle.Empty;
         BuildBgCache();
         SideLayout();
         if (binOpen && !TrashOn()) binOpen = false;
@@ -4493,8 +4514,9 @@ partial class Canvas
         rTabLib = new Rectangle(rTabHome.Right, 0, 128, navH);
         rTabMsg = new Rectangle(rTabLib.Right, 0, 116, navH);
         rTabInp = new Rectangle(rTabMsg.Right, 0, 86, navH);
-        int sx = rTabInp.Right + 16;
-        int sw = Math.Max(110, Math.Min(460, rHub.X - 16 - sx));
+        if (lite) { rTabHome = Rectangle.Empty; rTabLib = Rectangle.Empty; rTabMsg = Rectangle.Empty; rTabInp = Rectangle.Empty; }
+        int sx = lite ? rLogo.Right + 14 : rTabInp.Right + 16;
+        int sw = Math.Max(110, Math.Min(460, (lite ? rBin.X : rHub.X) - 16 - sx));
         rSrchField = new Rectangle(sx, (navH - 34) / 2, sw, 34);
         rSearch = rSrchField;
         if (srchBox != null)
@@ -4655,6 +4677,16 @@ partial class Canvas
         using (var b = new SolidBrush(cBar)) g.FillRectangle(b, rMenu);
         using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, 0, rMenu.Bottom - 1, rMenu.Right, rMenu.Bottom - 1);
         if (logo != null) g.DrawImage(logo, rLogo);
+        if (lite)
+        {
+            DrawSearch(g);
+            DrawTrashBtn(g);
+            if (btnHover == 5 || setOpen)
+                using (var p = RA(rGear, 4))
+                using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+            DrawGear(g, rGear.X + rGear.Width / 2f, rGear.Y + rGear.Height / 2f, setOpen ? Gold : cSub);
+            return;
+        }
         DrawTab(g, rTabHome, "Accueil", tab == 0, btnHover == 11);
         DrawTab(g, rTabLib, "Bibliothèque", tab == 1, btnHover == 12);
         DrawTab(g, rTabMsg, "Messages", tab == 2, btnHover == 19);
@@ -5219,8 +5251,8 @@ partial class Canvas
         padTimer = new Timer();
         padTimer.Interval = 60;
         padTimer.Tick += PadTick;
-        if (padOn) padTimer.Start();
-        HandleCreated += (s, e) => BeginInvoke((Action)(() => { try { CheckAch(); } catch { } }));
+        if (padOn && !lite) padTimer.Start();
+        if (!lite) HandleCreated += (s, e) => BeginInvoke((Action)(() => { try { CheckAch(); } catch { } }));
     }
 
     // ---------- storage ----------
@@ -6661,6 +6693,7 @@ partial class Canvas
         rImp = new Rectangle(ix + bw + 8, y0 + 674, iw - bw - 8, 34);
         rSwPad = new Rectangle(x + w - 16 - 44, y0 + 748, 44, 26);
         rSwHide = new Rectangle(x + w - 16 - 44, y0 + 786, 44, 26);
+        rSwLite = new Rectangle(x + w - 16 - 44, y0 + 824, 44, 26);
     }
 
     void DrawSetBtn(Graphics g, Rectangle r, string t)
@@ -6683,11 +6716,14 @@ partial class Canvas
         DrawMiniSw(g, rSwPad, padOn);
         Txt(g, "Masquer les codes de groupe", fN, cText, new RectangleF(ix, y0 + 786, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwHide, hideCodes);
+        Txt(g, "Mode simplifié (redémarre)", fN, cText, new RectangleF(ix, y0 + 824, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwLite, false);
     }
 
     bool SetV4Click(Point pt)
     {
         if (rSwHide.Contains(pt)) { hideCodes = !hideCodes; SaveInput(); return true; }
+        if (rSwLite.Contains(pt)) { SetLite(true); return true; }
         if (rExp.Contains(pt)) { ExportProfile(); return true; }
         if (rImp.Contains(pt)) { ImportDialog(); return true; }
         if (rSwPad.Contains(pt))
@@ -6972,6 +7008,7 @@ partial class Canvas
             chkTimer.Interval = 20 * 60 * 1000;
             CheckRemote();
         };
+        if (lite) return;
         chkTimer.Start();
         HandleCreated += (s, e) =>
         {
@@ -9004,6 +9041,7 @@ partial class Canvas
     // ================= input overlay =================
     public void OvToggle()
     {
+        if (lite) return;
         ovOn = !ovOn;
         SaveInput();
         OvUpdate();
@@ -9609,6 +9647,72 @@ partial class Canvas
             using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
         }
         Txt(g, "Codes de groupe masqués (désactivés dans les Réglages)", fS, cSub, new RectangleF(r.X + 10, r.Y + 2, r.Width - 20, r.Height - 4), sfLM);
+    }
+}
+
+partial class Canvas
+{
+    // ================= simple mode (lite) : decided at startup, restart to switch =================
+    bool lite;
+    int animKeep;
+    Rectangle rSwLite;
+
+    void SetLite(bool v)
+    {
+        try
+        {
+            string f = Path.Combine(dir, "lite.txt");
+            if (v) File.WriteAllText(f, "1");
+            else if (File.Exists(f)) File.Delete(f);
+        }
+        catch { }
+        Save();
+        try
+        {
+            var psi = new ProcessStartInfo(Application.ExecutablePath);
+            psi.Arguments = "/restart";
+            psi.WorkingDirectory = Path.GetDirectoryName(Application.ExecutablePath);
+            Process.Start(psi);
+        }
+        catch { return; }
+        Application.Exit();
+    }
+
+    void LayoutSetLite()
+    {
+        int w = 284, h = 168;
+        int x = Math.Max(M, Math.Min(rGear.Right - w, VW - M - w));
+        int y = rMenu.Bottom + 8;
+        setMax = 0; setSy = 0;
+        rSet = new Rectangle(x, y, w, h);
+        rSwDark = new Rectangle(x + w - 16 - 44, y + 50, 44, 26);
+        rSwLite = new Rectangle(x + w - 16 - 44, y + 90, 44, 26);
+    }
+
+    void DrawSetLite(Graphics g)
+    {
+        var P = rSet;
+        using (var p = RA(P, 18))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Réglages", fB, cText, new RectangleF(P.X + 16, P.Y + 14, P.Width - 32, 24), sfLM);
+        Txt(g, "Thème sombre", fN, cText, new RectangleF(P.X + 16, rSwDark.Y, P.Width - 90, 26), sfLM);
+        DrawMiniSw(g, rSwDark, dark);
+        Txt(g, "Mode simplifié", fN, cText, new RectangleF(P.X + 16, rSwLite.Y, P.Width - 90, 26), sfLM);
+        DrawMiniSw(g, rSwLite, true);
+        Txt(g, "Désactive-le pour retrouver toutes les fonctions (le launcher redémarre).", fS, cSub,
+            new RectangleF(P.X + 16, P.Y + 126, P.Width - 32, 34), sfLW);
+    }
+
+    void LiteSetClick(Point pt)
+    {
+        if (!rSet.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; Invalidate(); return; }
+        if (rSwDark.Contains(pt)) { dark = !dark; ApplyTheme(); Kick(); Save(); }
+        else if (rSwLite.Contains(pt)) { SetLite(false); return; }
+        Invalidate();
     }
 }
 
