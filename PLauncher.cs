@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.0.12.0")]
-[assembly: AssemblyFileVersion("0.0.12.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyFileVersion("0.1.1.0")]
 
 class App
 {
@@ -169,7 +169,7 @@ partial class Canvas : Control
         InitExtras();
         InitV4();
         InitV5();
-        if (!lite) { InitV6(); InitV7(); }
+        if (!lite) { InitV6(); InitV7(); InitPhone(); }
         if (lite) tab = 1;
     }
 
@@ -975,6 +975,7 @@ partial class Canvas : Control
         DrawMenu(g);
         DrawBinPop(g);
         DrawSettings(g);
+        DrawPhone(g);
         DrawLinkPop(g);
         DrawProf(g);
         DrawHub(g);
@@ -1586,7 +1587,7 @@ partial class Canvas : Control
         Txt(g, "0 s", fS, cSub, new RectangleF(tx0 - 8, ty + 12, 40, 16), sfLM);
         Txt(g, "5 s", fS, cSub, new RectangleF(tx1 - 32, ty + 12, 40, 16), sfRM);
 
-        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 866, iw, 20), sfLM);
+        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 906, iw, 20), sfLM);
         using (var p = RA(rUpd, 12))
         {
             using (var b = new SolidBrush(updHot ? Color.FromArgb(40, gold) : Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
@@ -1601,7 +1602,7 @@ partial class Canvas : Control
         if (!updBusy)
             Txt(g, "ou clique pour le choisir", fS, cSub, new RectangleF(rUpd.X, rUpd.Y + 30, rUpd.Width, 16), sfCM);
         if (updMsg != null)
-            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 952, iw, 16), sfLM);
+            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 992, iw, 16), sfLM);
         DrawSettingsExtra(g, P, ix, iw, y0, gold, dk);
         g.Restore(stS);
     }
@@ -1809,7 +1810,7 @@ partial class Canvas : Control
         mouse = e.Location;
         padActive = false;
         if (e.Button != MouseButtons.Left) return;
-        if (scanOpen) return;
+        if (scanOpen || phoneOpen) return;
         if (setOpen)
         {
             if (rSet.Contains(e.Location) && Rectangle.Inflate(rSlider, 6, 10).Contains(e.Location)) { sliderDrag = true; SetLevel(e.X); }
@@ -1854,6 +1855,7 @@ partial class Canvas : Control
         var pg = pressGrp;
         pressApp = null; binPress = null; pressGrp = null;
         if (scanOpen) { if (e.Button == MouseButtons.Left) ScanClick(e.Location); return; }
+        if (phoneOpen) { if (e.Button == MouseButtons.Left) PhoneClick(e.Location); return; }
         if (sliderDrag) { sliderDrag = false; Save(); return; }
         if (dragBub != null) { EndGroupDrag(); return; }
         if (binDrag) { EndBinDrag(e.Location); return; }
@@ -2239,7 +2241,7 @@ partial class Canvas : Control
     {
         if (!setOpen) { rSet = Rectangle.Empty; return; }
         if (lite) { LayoutSetLite(); return; }
-        const int content = 1006;
+        const int content = 1046;
         int w = 312;
         int x = Math.Max(M, Math.Min(rGear.Right - w, VW - M - w));
         int y = rMenu.Bottom + 8;
@@ -2253,7 +2255,7 @@ partial class Canvas : Control
         rSwBar = new Rectangle(x + w - 16 - 44, y0 + 66, 44, 26);
         rSwWheel = new Rectangle(x + w - 16 - 44, y0 + 104, 44, 26);
         rSlider = new Rectangle(ix + 6, y0 + 170, iw - 12, 24);
-        rUpd = new Rectangle(ix, y0 + 890, iw, 56);
+        rUpd = new Rectangle(ix, y0 + 930, iw, 56);
         rSwDark = new Rectangle(x + w - 16 - 44, y0 + 226, 44, 26);
         rSwSort = new Rectangle(x + w - 16 - 44, y0 + 264, 44, 26);
         rSwStart = new Rectangle(x + w - 16 - 44, y0 + 302, 44, 26);
@@ -2334,6 +2336,7 @@ partial class Canvas : Control
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         { SetUpd("Mise à jour annulée.", false); return; }
         updTo = nv;
+        try { updSrcHash = HashOf(File.ReadAllBytes(src)); } catch { updSrcHash = null; }
         string csc = FindCsc();
         if (csc == null) { SetUpd("Compilateur .NET introuvable.", true); return; }
         string ico = FindIco();
@@ -2431,6 +2434,7 @@ partial class Canvas : Control
             return;
         }
         Save();
+        try { if (updSrcHash != null) File.WriteAllText(Path.Combine(dir, "updhash.txt"), updSrcHash); } catch { }
         try
         {
             var psi = new ProcessStartInfo(exe);
@@ -3074,7 +3078,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.0.12";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.1.1";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -6694,6 +6698,7 @@ partial class Canvas
         rSwPad = new Rectangle(x + w - 16 - 44, y0 + 748, 44, 26);
         rSwHide = new Rectangle(x + w - 16 - 44, y0 + 786, 44, 26);
         rSwLite = new Rectangle(x + w - 16 - 44, y0 + 824, 44, 26);
+        rPhoneBtn = new Rectangle(ix, y0 + 862, iw, 34);
     }
 
     void DrawSetBtn(Graphics g, Rectangle r, string t)
@@ -6718,12 +6723,14 @@ partial class Canvas
         DrawMiniSw(g, rSwHide, hideCodes);
         Txt(g, "Mode simplifié (redémarre)", fN, cText, new RectangleF(ix, y0 + 824, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwLite, false);
+        DrawSetBtn(g, rPhoneBtn, "Lier un téléphone (QR code)");
     }
 
     bool SetV4Click(Point pt)
     {
         if (rSwHide.Contains(pt)) { hideCodes = !hideCodes; SaveInput(); return true; }
         if (rSwLite.Contains(pt)) { SetLite(true); return true; }
+        if (rPhoneBtn.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; PhoneOpen(); return true; }
         if (rExp.Contains(pt)) { ExportProfile(); return true; }
         if (rImp.Contains(pt)) { ImportDialog(); return true; }
         if (rSwPad.Contains(pt))
@@ -6978,7 +6985,8 @@ partial class Canvas
     static readonly string updDir = Path.Combine(dir, "upd");
     static readonly string updUrlFile = Path.Combine(dir, "update_url.txt");
 
-    string remVer, remErr, remAsked;
+    string remVer, remErr, remAsked, remHash, updSrcHash;
+    bool remRev, remFirst = true;
     bool remBusy, updAuto;
     Timer chkTimer;
     Rectangle rUpdB, rUpdBtn;
@@ -7055,6 +7063,31 @@ partial class Canvas
         return Rx1(text, "const string Ver = \"([^\"]+)\"");
     }
 
+    static string HashOf(byte[] d)
+    {
+        if (d == null) return null;
+        try
+        {
+            using (var h = System.Security.Cryptography.SHA1.Create())
+            {
+                var t = new byte[d.Length];
+                int n = 0;
+                for (int i = 0; i < d.Length; i++) if (d[i] != 13) t[n++] = d[i];
+                var r = h.ComputeHash(t, 0, n);
+                var sb = new StringBuilder();
+                foreach (byte b in r) sb.Append(b.ToString("x2"));
+                return sb.ToString();
+            }
+        }
+        catch { return null; }
+    }
+
+    static string LocalHash()
+    {
+        try { string f = Path.Combine(dir, "updhash.txt"); if (File.Exists(f)) return File.ReadAllText(f).Trim(); } catch { }
+        return null;
+    }
+
     void CheckRemote()
     {
         string url = EffUrl();
@@ -7063,29 +7096,49 @@ partial class Canvas
         remLast = DateTime.UtcNow.Ticks;
         var th = new System.Threading.Thread(() =>
         {
-            string nv = null;
-            try { nv = VerOf(FetchBytes(url)); } catch { }
-            try { BeginInvoke((Action)(() => RemoteChecked(nv))); } catch { }
+            string nv = null, hh = null;
+            try { var d = FetchBytes(url); nv = VerOf(d); if (nv != null) hh = HashOf(d); } catch { }
+            try { BeginInvoke((Action)(() => RemoteChecked(nv, hh))); } catch { }
         });
         th.IsBackground = true;
         th.Priority = System.Threading.ThreadPriority.BelowNormal;
         th.Start();
     }
 
-    void RemoteChecked(string nv)
+    void RemoteChecked(string nv, string hh)
     {
         remBusy = false;
         Version vn, vc;
-        if (nv != null && Version.TryParse(nv, out vn) && Version.TryParse(Ver, out vc) && vn > vc)
+        bool newer = false, rev = false;
+        if (nv != null && Version.TryParse(nv, out vn) && Version.TryParse(Ver, out vc))
         {
-            remVer = nv; updErr = false;
-            if (remAsked != nv)
+            if (vn > vc) newer = true;
+            else if (vn == vc && hh != null)
             {
-                remAsked = nv;
-                Toast("Mise à jour disponible", "v" + nv + " : volet de droite");
+                string lh = LocalHash();
+                if (lh == null)
+                {
+                    // first time we see this install: take the published file as the baseline
+                    try { File.WriteAllText(Path.Combine(dir, "updhash.txt"), hh); } catch { }
+                }
+                else if (!string.Equals(lh, hh, StringComparison.OrdinalIgnoreCase)) { newer = true; rev = true; }
             }
         }
-        else remVer = null;
+        bool first = remFirst;
+        remFirst = false;
+        if (newer)
+        {
+            remVer = nv; remHash = hh; remRev = rev; updErr = false;
+            string key = nv + "|" + hh;
+            if (remAsked != key)
+            {
+                remAsked = key;
+                Toast("Mise à jour disponible", "v" + nv + (rev ? " (révision)" : "") + " : installation automatique");
+                // installs by itself at startup, or when the launcher is in the background
+                if (!updBusy && (first || !ContainsFocus)) { InstallRemote(); return; }
+            }
+        }
+        else { remVer = null; remHash = null; remRev = false; }
         Relayout();
     }
 
@@ -7116,6 +7169,7 @@ partial class Canvas
             File.WriteAllBytes(f, data);
             updAuto = true;
             StartUpdate(f);
+            if (updBusy) updSrcHash = HashOf(data);
         }
         catch { remErr = "Impossible d'enregistrer la mise à jour."; }
         Invalidate(rSide);
@@ -7159,7 +7213,7 @@ partial class Canvas
         }
         string title = err != null ? "Mise à jour échouée" : (busy ? (remBusy ? "Téléchargement…" : "Compilation en cours…") : "Mise à jour disponible");
         Txt(g, title, fB, err != null ? Color.FromArgb(226, 100, 100) : Gold, new RectangleF(r.X + 12, r.Y + 8, r.Width - 24, 18), sfLM);
-        string sub = err != null ? err : (busy ? "Ne ferme pas PLauncher" : "v" + Ver + "  →  v" + remVer);
+        string sub = err != null ? err : (busy ? "Ne ferme pas PLauncher" : "v" + Ver + "  →  v" + remVer + (remRev ? " (révision)" : ""));
         Txt(g, sub, fS, cSub, new RectangleF(r.X + 12, r.Y + 28, r.Width - 24, 30), sfLW);
         if (busy) { rUpdBtn = Rectangle.Empty; return; }
         rUpdBtn = new Rectangle(r.X + 12, r.Bottom - 38, r.Width - 24, 28);
@@ -7307,7 +7361,7 @@ partial class Canvas
         chatTimer.Interval = 10000;
         chatTimer.Tick += (s, e) =>
         {
-            chatTimer.Interval = tab == 2 ? 12000 : 90000;
+            chatTimer.Interval = tab == 2 ? 4000 : 90000;
             if (rooms.Count > 0) ChatSync();
         };
         caretTimer = new Timer();
@@ -7989,6 +8043,7 @@ partial class Canvas
             chatStick = true; chatDirty = true; chatProf = null; joinErr = null;
             TbMode(r != null ? 1 : 0, "");
             ChatSync();
+            if (chatTimer != null) chatTimer.Interval = 4000;
         }
         else tbMode = 0;
         PollCtl();
@@ -9713,6 +9768,838 @@ partial class Canvas
         if (rSwDark.Contains(pt)) { dark = !dark; ApplyTheme(); Kick(); Save(); }
         else if (rSwLite.Contains(pt)) { SetLite(false); return; }
         Invalidate();
+    }
+}
+
+// ---- QR code encoder (byte mode, ECC level M, versions 1..10) ----
+static class Qr
+{
+    static readonly int[] EccCw = { 0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26 };
+    static readonly int[] NumBlk = { 0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5 };
+
+    static int RawModules(int v)
+    {
+        int r = (16 * v + 128) * v + 64;
+        if (v >= 2)
+        {
+            int n = v / 7 + 2;
+            r -= (25 * n - 10) * n - 55;
+            if (v >= 7) r -= 36;
+        }
+        return r;
+    }
+
+    static int DataCw(int v) { return RawModules(v) / 8 - EccCw[v] * NumBlk[v]; }
+
+    static int Mul(int x, int y)
+    {
+        int z = 0;
+        for (int i = 7; i >= 0; i--)
+        {
+            z = (z << 1) ^ ((z >> 7) * 0x11D);
+            z ^= ((y >> i) & 1) * x;
+        }
+        return z;
+    }
+
+    static int[] RsDiv(int deg)
+    {
+        var res = new int[deg];
+        res[deg - 1] = 1;
+        int root = 1;
+        for (int i = 0; i < deg; i++)
+        {
+            for (int j = 0; j < deg; j++)
+            {
+                res[j] = Mul(res[j], root);
+                if (j + 1 < deg) res[j] ^= res[j + 1];
+            }
+            root = Mul(root, 2);
+        }
+        return res;
+    }
+
+    static int[] RsRem(int[] data, int off, int len, int[] div)
+    {
+        var res = new int[div.Length];
+        for (int k = 0; k < len; k++)
+        {
+            int f = data[off + k] ^ res[0];
+            Array.Copy(res, 1, res, 0, res.Length - 1);
+            res[res.Length - 1] = 0;
+            for (int i = 0; i < div.Length; i++) res[i] ^= Mul(div[i], f);
+        }
+        return res;
+    }
+
+    public static bool[,] Encode(string text)
+    {
+        byte[] data = Encoding.UTF8.GetBytes(text);
+        int v = 0;
+        for (int ver = 1; ver <= 10; ver++)
+        {
+            int need = 4 + (ver < 10 ? 8 : 16) + 8 * data.Length;
+            if (need <= DataCw(ver) * 8) { v = ver; break; }
+        }
+        if (v == 0) return null;
+        var bits = new List<int>();
+        Action<int, int> put = (val, n) => { for (int i = n - 1; i >= 0; i--) bits.Add((val >> i) & 1); };
+        put(4, 4);
+        put(data.Length, v < 10 ? 8 : 16);
+        foreach (byte b in data) put(b, 8);
+        int cap = DataCw(v) * 8;
+        put(0, Math.Min(4, cap - bits.Count));
+        while (bits.Count % 8 != 0) bits.Add(0);
+        int pad = 0xEC;
+        while (bits.Count < cap) { put(pad, 8); pad ^= 0xEC ^ 0x11; }
+        var cw = new int[bits.Count / 8];
+        for (int i = 0; i < bits.Count; i++) cw[i >> 3] |= bits[i] << (7 - (i & 7));
+
+        int nb = NumBlk[v], ec = EccCw[v], raw = RawModules(v) / 8;
+        int shortN = nb - raw % nb, slen = raw / nb;
+        var div = RsDiv(ec);
+        var blocks = new List<int[]>();
+        int k = 0;
+        for (int i = 0; i < nb; i++)
+        {
+            int dl = slen - ec + (i < shortN ? 0 : 1);
+            int[] e = RsRem(cw, k, dl, div);
+            var blk = new int[dl + (i < shortN ? 1 : 0) + ec];
+            Array.Copy(cw, k, blk, 0, dl);
+            Array.Copy(e, 0, blk, dl + (i < shortN ? 1 : 0), ec);
+            k += dl;
+            blocks.Add(blk);
+        }
+        var outc = new List<int>();
+        for (int i = 0; i < blocks[0].Length; i++)
+            for (int j = 0; j < blocks.Count; j++)
+                if (i != slen - ec || j >= shortN) outc.Add(blocks[j][i]);
+        return Build(v, outc.ToArray());
+    }
+
+    static bool MaskBit(int m, int x, int y)
+    {
+        switch (m)
+        {
+            case 0: return (x + y) % 2 == 0;
+            case 1: return y % 2 == 0;
+            case 2: return x % 3 == 0;
+            case 3: return (x + y) % 3 == 0;
+            case 4: return (x / 3 + y / 2) % 2 == 0;
+            case 5: return x * y % 2 + x * y % 3 == 0;
+            case 6: return (x * y % 2 + x * y % 3) % 2 == 0;
+            default: return ((x + y) % 2 + x * y % 3) % 2 == 0;
+        }
+    }
+
+    static bool[,] Build(int v, int[] cwords)
+    {
+        int n = v * 4 + 17;
+        var mod = new bool[n, n];
+        var fn = new bool[n, n];
+        Action<int, int, bool> setf = (x, y, b) => { mod[y, x] = b; fn[y, x] = true; };
+        for (int i = 0; i < n; i++) { setf(6, i, i % 2 == 0); setf(i, 6, i % 2 == 0); }
+        Action<int, int> finder = (cx, cy) =>
+        {
+            for (int dy = -4; dy <= 4; dy++)
+                for (int dx = -4; dx <= 4; dx++)
+                {
+                    int d = Math.Max(Math.Abs(dx), Math.Abs(dy)), x = cx + dx, y = cy + dy;
+                    if (x >= 0 && x < n && y >= 0 && y < n) setf(x, y, d != 2 && d != 4);
+                }
+        };
+        finder(3, 3); finder(n - 4, 3); finder(3, n - 4);
+        if (v >= 2)
+        {
+            int nal = v / 7 + 2;
+            int step = (v * 4 + nal * 2 + 1) / (nal * 2 - 2) * 2;
+            var pos = new int[nal];
+            pos[0] = 6;
+            for (int i = 0; i < nal - 1; i++) pos[i + 1] = n - 7 - (nal - 2 - i) * step;
+            for (int i = 0; i < nal; i++)
+                for (int j = 0; j < nal; j++)
+                {
+                    if ((i == 0 && j == 0) || (i == 0 && j == nal - 1) || (i == nal - 1 && j == 0)) continue;
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++)
+                            setf(pos[i] + dx, pos[j] + dy, Math.Max(Math.Abs(dx), Math.Abs(dy)) != 1);
+                }
+        }
+        Action<int> fmt = mask =>
+        {
+            int d = mask, rem = d;
+            for (int i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+            int bits = ((d << 10) | rem) ^ 0x5412;
+            for (int i = 0; i < 6; i++) setf(8, i, ((bits >> i) & 1) != 0);
+            setf(8, 7, ((bits >> 6) & 1) != 0); setf(8, 8, ((bits >> 7) & 1) != 0); setf(7, 8, ((bits >> 8) & 1) != 0);
+            for (int i = 9; i < 15; i++) setf(14 - i, 8, ((bits >> i) & 1) != 0);
+            for (int i = 0; i < 8; i++) setf(n - 1 - i, 8, ((bits >> i) & 1) != 0);
+            for (int i = 8; i < 15; i++) setf(8, n - 15 + i, ((bits >> i) & 1) != 0);
+            setf(8, n - 8, true);
+        };
+        fmt(0);
+        if (v >= 7)
+        {
+            int rem = v;
+            for (int i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >> 11) * 0x1F25);
+            int bits = (v << 12) | rem;
+            for (int i = 0; i < 18; i++)
+            {
+                bool b = ((bits >> i) & 1) != 0;
+                int a = n - 11 + i % 3, c = i / 3;
+                setf(a, c, b); setf(c, a, b);
+            }
+        }
+        int idx = 0;
+        int right = n - 1;
+        while (right >= 1)
+        {
+            if (right == 6) right = 5;
+            for (int vert = 0; vert < n; vert++)
+                for (int j = 0; j < 2; j++)
+                {
+                    int x = right - j;
+                    bool up = ((right + 1) & 2) == 0;
+                    int y = up ? n - 1 - vert : vert;
+                    if (!fn[y, x] && idx < cwords.Length * 8)
+                    {
+                        mod[y, x] = ((cwords[idx >> 3] >> (7 - (idx & 7))) & 1) != 0;
+                        idx++;
+                    }
+                }
+            right -= 2;
+        }
+        int best = -1, bm = 0;
+        for (int m = 0; m < 8; m++)
+        {
+            Flip(mod, fn, n, m);
+            fmt(m);
+            int p = Penalty(mod, n);
+            if (best < 0 || p < best) { best = p; bm = m; }
+            Flip(mod, fn, n, m);
+        }
+        Flip(mod, fn, n, bm);
+        fmt(bm);
+        return mod;
+    }
+
+    static void Flip(bool[,] mod, bool[,] fn, int n, int m)
+    {
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+                if (!fn[y, x] && MaskBit(m, x, y)) mod[y, x] = !mod[y, x];
+    }
+
+    static int Penalty(bool[,] mod, int n)
+    {
+        int res = 0;
+        for (int tr = 0; tr < 2; tr++)
+            for (int a = 0; a < n; a++)
+            {
+                int run = 0;
+                int col = -1;
+                for (int b = 0; b < n; b++)
+                {
+                    int c = (tr == 1 ? mod[b, a] : mod[a, b]) ? 1 : 0;
+                    if (c == col)
+                    {
+                        run++;
+                        if (run == 5) res += 3;
+                        else if (run > 5) res += 1;
+                    }
+                    else { run = 1; col = c; }
+                }
+            }
+        for (int y = 0; y < n - 1; y++)
+            for (int x = 0; x < n - 1; x++)
+            {
+                bool c = mod[y, x];
+                if (c == mod[y, x + 1] && c == mod[y + 1, x] && c == mod[y + 1, x + 1]) res += 3;
+            }
+        int dark = 0;
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (mod[y, x]) dark++;
+        int t = n * n;
+        int kk = (Math.Abs(dark * 20 - t * 10) + t - 1) / t - 1;
+        res += kk * 10;
+        return res;
+    }
+}
+
+// ---- phone link: tiny local-network server + QR pairing popup ----
+partial class Canvas
+{
+    static readonly string phoneFile = Path.Combine(dir, "phone.txt");
+    bool phoneOn, phoneOpen;
+    string phoneTok, phoneErr;
+    int phoneUsed;
+    long phoneSeen;
+    bool[,] phoneQr;
+    string phoneAddr;
+    System.Net.Sockets.TcpListener phoneSrv;
+    Rectangle rPhone, rPhClose, rPhNew, rPhSw, rPhoneBtn;
+
+    void InitPhone()
+    {
+        try
+        {
+            if (File.Exists(phoneFile))
+            {
+                var p = File.ReadAllText(phoneFile).Trim().Split('|');
+                phoneOn = p.Length > 0 && p[0] == "1";
+                if (p.Length > 1 && p[1].Length >= 16) phoneTok = p[1];
+            }
+        }
+        catch { }
+        if (phoneOn && phoneTok != null) PhoneStart();
+    }
+
+    void SavePhone()
+    {
+        try { File.WriteAllText(phoneFile, (phoneOn ? "1" : "0") + "|" + (phoneTok ?? "")); } catch { }
+    }
+
+    static bool PrivateIp(System.Net.IPAddress a)
+    {
+        if (System.Net.IPAddress.IsLoopback(a)) return true;
+        byte[] b = a.GetAddressBytes();
+        if (b.Length != 4) return false;
+        return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+    }
+
+    static string LocalIps()
+    {
+        var l = new List<string>();
+        try
+        {
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback ||
+                    ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
+                var pr = ni.GetIPProperties();
+                bool gw = pr.GatewayAddresses.Count > 0;
+                foreach (var ua in pr.UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    byte[] b = ua.Address.GetAddressBytes();
+                    bool priv = b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
+                    if (!priv) continue;
+                    string s = ua.Address.ToString();
+                    if (l.Contains(s)) continue;
+                    if (gw) l.Insert(0, s); else l.Add(s);
+                }
+            }
+        }
+        catch { }
+        if (l.Count > 2) l.RemoveRange(2, l.Count - 2);
+        return string.Join(",", l.ToArray());
+    }
+
+    void PhoneStart()
+    {
+        if (phoneSrv != null || lite) return;
+        for (int k = 0; k < 6; k++)
+        {
+            try
+            {
+                var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Any, 47615 + k);
+                l.Start();
+                phoneSrv = l;
+                phoneUsed = 47615 + k;
+                break;
+            }
+            catch { }
+        }
+        if (phoneSrv == null) { phoneErr = "Aucun port libre pour la synchro."; return; }
+        phoneErr = null;
+        var srv = phoneSrv;
+        var th = new System.Threading.Thread(() =>
+        {
+            while (true)
+            {
+                System.Net.Sockets.TcpClient c;
+                try { c = srv.AcceptTcpClient(); } catch { break; }
+                System.Threading.ThreadPool.QueueUserWorkItem(PhoneServe, c);
+            }
+        });
+        th.IsBackground = true;
+        th.Start();
+    }
+
+    void PhoneStop()
+    {
+        var s = phoneSrv;
+        phoneSrv = null;
+        try { if (s != null) s.Stop(); } catch { }
+    }
+
+    static string QueryOf(string line, string key)
+    {
+        int q = line.IndexOf('?');
+        if (q < 0) return null;
+        int e = line.IndexOf(' ', q);
+        string qs = e < 0 ? line.Substring(q + 1) : line.Substring(q + 1, e - q - 1);
+        foreach (var kv in qs.Split('&'))
+        {
+            int i = kv.IndexOf('=');
+            if (i > 0 && kv.Substring(0, i) == key) return kv.Substring(i + 1);
+        }
+        return null;
+    }
+
+    static string PId(App a)
+    {
+        uint h = 2166136261;
+        foreach (char c in (a.Exe ?? "").ToLowerInvariant()) { h ^= c; h *= 16777619; }
+        return h.ToString("x8");
+    }
+
+    App AppById(string id)
+    {
+        if (id == null) return null;
+        foreach (var a in apps) if (PId(a) == id) return a;
+        return null;
+    }
+
+    byte[] PhoneIcon(string id)
+    {
+        var a = AppById(id);
+        if (a == null) return null;
+        bool loaded = false;
+        try
+        {
+            if (a.Img == null) { LoadImg(a); loaded = true; }
+            var src = a.Img;
+            if (src == null) return null;
+            using (var bmp = new Bitmap(96, 96, PixelFormat.Format32bppArgb))
+            {
+                using (var gr = Graphics.FromImage(bmp))
+                {
+                    gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    gr.SmoothingMode = SmoothingMode.HighQuality;
+                    float k = Math.Min(96f / src.Width, 96f / src.Height);
+                    float w = src.Width * k, h = src.Height * k;
+                    gr.DrawImage(src, (96f - w) / 2f, (96f - h) / 2f, w, h);
+                }
+                using (var ms = new MemoryStream())
+                {
+                    bmp.Save(ms, ImageFormat.Png);
+                    return ms.ToArray();
+                }
+            }
+        }
+        catch { return null; }
+        finally
+        {
+            if (loaded) { try { if (a.Img != null) { a.Img.Dispose(); a.Img = null; } } catch { } }
+        }
+    }
+
+    static byte[] PhoneBg()
+    {
+        try
+        {
+            if (!File.Exists(bgPath)) return null;
+            using (var s = File.OpenRead(bgPath))
+            using (var t = new Bitmap(s))
+            {
+                double k = Math.Min(1.0, 1080.0 / Math.Max(t.Width, t.Height));
+                using (var bmp = new Bitmap(Math.Max(1, (int)(t.Width * k)), Math.Max(1, (int)(t.Height * k))))
+                {
+                    using (var gr = Graphics.FromImage(bmp))
+                    {
+                        gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        gr.DrawImage(t, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                    }
+                    ImageCodecInfo jpg = null;
+                    foreach (var c in ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") jpg = c;
+                    using (var ms = new MemoryStream())
+                    using (var ep = new EncoderParameters(1))
+                    {
+                        ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 78L);
+                        if (jpg != null) bmp.Save(ms, jpg, ep); else bmp.Save(ms, ImageFormat.Jpeg);
+                        return ms.ToArray();
+                    }
+                }
+            }
+        }
+        catch { return null; }
+    }
+
+    static long BgStamp()
+    {
+        try { return File.Exists(bgPath) ? File.GetLastWriteTimeUtc(bgPath).Ticks / 10000000L : 0; } catch { return 0; }
+    }
+
+    static Dictionary<string, string> FormOf(byte[] body)
+    {
+        var d = new Dictionary<string, string>();
+        if (body == null) return d;
+        foreach (var kv in Encoding.UTF8.GetString(body).Split('&'))
+        {
+            int i = kv.IndexOf('=');
+            if (i <= 0) continue;
+            try { d[kv.Substring(0, i)] = Uri.UnescapeDataString(kv.Substring(i + 1).Replace('+', ' ')); } catch { }
+        }
+        return d;
+    }
+
+    // phone -> PC edits, same rules as the side panel
+    string PhoneSet(Dictionary<string, string> f)
+    {
+        string fld, val, id;
+        f.TryGetValue("f", out fld); f.TryGetValue("v", out val); f.TryGetValue("id", out id);
+        if (fld == null) return "err";
+        val = val ?? "";
+        if (fld == "bgdel") { RemoveBg(); Invalidate(); return "ok"; }
+        var a = AppById(id);
+        if (a == null) return "err";
+        if (fld == "fav") { a.Fav = val == "1"; Relayout(); Save(); }
+        else if (fld == "plat")
+        {
+            string pv = "";
+            foreach (var x in PlatNames) if (x.Length > 0 && x == val) pv = x;
+            a.Plat = pv.Length == 0 ? null : pv;
+            Relayout(); Save();
+        }
+        else if (fld == "tags")
+        {
+            var l = new List<string>();
+            foreach (var t0 in val.Split(','))
+            {
+                string t = CleanTag(t0);
+                if (t.Length > 0 && !ContainsCI(l, t) && l.Count < 8) l.Add(t);
+            }
+            GetMeta(a, true).Tags = l;
+            tagCache = null;
+            if (tagF != null && !ContainsCI(UsedTags(), tagF)) tagF = null;
+            SaveMeta(); Relayout();
+        }
+        else if (fld == "goal")
+        {
+            var m = GetMeta(a, true);
+            m.Goal = val.Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (m.Goal.Length > 90) m.Goal = m.Goal.Substring(0, 90);
+            if (m.Goal.Length == 0) m.Done = false;
+            SaveMeta(); Invalidate();
+        }
+        else if (fld == "done")
+        {
+            var m = GetMeta(a, true);
+            m.Done = val == "1" && m.Goal.Length > 0;
+            SaveMeta(); Invalidate();
+        }
+        else if (fld == "note")
+        {
+            var m = GetMeta(a, true);
+            m.Note = val.Replace('|', '/').Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+            if (m.Note.Length > 400) m.Note = m.Note.Substring(0, 400);
+            SaveMeta(); Invalidate();
+        }
+        else return "err";
+        return "ok";
+    }
+
+    string PhoneSetBg(byte[] data)
+    {
+        string f = Path.Combine(Path.GetTempPath(), "plbg_" + Guid.NewGuid().ToString("N") + ".img");
+        try
+        {
+            File.WriteAllBytes(f, data);
+            SetBg(f);
+            return "ok";
+        }
+        catch { return "err"; }
+        finally { try { File.Delete(f); } catch { } }
+    }
+
+    void PhoneServe(object o)
+    {
+        var c = (System.Net.Sockets.TcpClient)o;
+        try
+        {
+            c.ReceiveTimeout = 6000; c.SendTimeout = 10000;
+            var ep = c.Client.RemoteEndPoint as System.Net.IPEndPoint;
+            if (ep == null || !PrivateIp(ep.Address)) return;
+            var st = c.GetStream();
+            var buf = new byte[8192];
+            int n = 0, he = -1;
+            while (n < buf.Length && he < 0)
+            {
+                int r = st.Read(buf, n, buf.Length - n);
+                if (r <= 0) break;
+                n += r;
+                for (int i = 3; i < n; i++)
+                    if (buf[i] == 10 && buf[i - 1] == 13 && buf[i - 2] == 10 && buf[i - 3] == 13) { he = i - 3; break; }
+            }
+            if (he < 0) return;
+            string head = Encoding.ASCII.GetString(buf, 0, he);
+            int e1 = head.IndexOf("\r\n", StringComparison.Ordinal);
+            string line = e1 > 0 ? head.Substring(0, e1) : head;
+            bool post = line.StartsWith("POST ", StringComparison.Ordinal);
+            string path = "";
+            {
+                int a1 = line.IndexOf(' '), a2 = a1 < 0 ? -1 : line.IndexOf(' ', a1 + 1);
+                if (a1 >= 0 && a2 > a1) path = line.Substring(a1 + 1, a2 - a1 - 1);
+                int qm = path.IndexOf('?');
+                if (qm >= 0) path = path.Substring(0, qm);
+            }
+            byte[] body = null;
+            int cl = 0;
+            var mc = System.Text.RegularExpressions.Regex.Match(head, @"(?im)^content-length:\s*(\d+)");
+            if (mc.Success) int.TryParse(mc.Groups[1].Value, out cl);
+            string tok = QueryOf(line, "t");
+            string mine = phoneTok;
+            string status = "200 OK", ctype = "application/json; charset=utf-8";
+            byte[] resp = null;
+            bool authed = mine != null && tok != null && string.Equals(tok, mine, StringComparison.Ordinal) && path.StartsWith("/plauncher", StringComparison.Ordinal);
+            if (!authed) { status = "403 Forbidden"; resp = Encoding.UTF8.GetBytes("{\"err\":\"denied\"}"); }
+            else if (post && cl > 4500000) { status = "413 Too Large"; resp = Encoding.UTF8.GetBytes("{\"err\":\"big\"}"); }
+            else
+            {
+                if (post && cl > 0)
+                {
+                    body = new byte[cl];
+                    int have = Math.Min(cl, n - (he + 4));
+                    if (have > 0) Buffer.BlockCopy(buf, he + 4, body, 0, have);
+                    while (have < cl)
+                    {
+                        int r = st.Read(body, have, cl - have);
+                        if (r <= 0) break;
+                        have += r;
+                    }
+                    if (have < cl) body = null;
+                }
+                phoneSeen = DateTime.UtcNow.Ticks;
+                try { BeginInvoke((Action)(() => { if (phoneOpen) Invalidate(); })); } catch { }
+                if (path == "/plauncher/icon")
+                {
+                    string id = QueryOf(line, "id");
+                    byte[] png = null;
+                    try { png = (byte[])Invoke(new Func<byte[]>(() => PhoneIcon(id))); } catch { }
+                    if (png == null) { status = "404 Not Found"; resp = Encoding.UTF8.GetBytes("{\"err\":\"none\"}"); }
+                    else { resp = png; ctype = "image/png"; }
+                }
+                else if (path == "/plauncher/bg")
+                {
+                    var jb = PhoneBg();
+                    if (jb == null) { status = "404 Not Found"; resp = Encoding.UTF8.GetBytes("{\"err\":\"none\"}"); }
+                    else { resp = jb; ctype = "image/jpeg"; }
+                }
+                else if (path == "/plauncher/set" && post)
+                {
+                    var form = FormOf(body);
+                    string res = "err";
+                    try { res = (string)Invoke(new Func<string>(() => PhoneSet(form))); } catch { }
+                    resp = Encoding.UTF8.GetBytes("{\"r\":\"" + res + "\"}");
+                }
+                else if (path == "/plauncher/setbg" && post)
+                {
+                    string res = "err";
+                    if (body != null && body.Length > 100)
+                    {
+                        var bd = body;
+                        try { res = (string)Invoke(new Func<string>(() => PhoneSetBg(bd))); } catch { }
+                    }
+                    resp = Encoding.UTF8.GetBytes("{\"r\":\"" + res + "\"}");
+                }
+                else
+                {
+                    string json = "{\"err\":\"busy\"}";
+                    try { json = (string)Invoke(new Func<string>(BuildPhoneJson)); } catch { }
+                    resp = Encoding.UTF8.GetBytes(json);
+                }
+            }
+            string hd = "HTTP/1.1 " + status + "\r\nContent-Type: " + ctype + "\r\nConnection: close\r\nContent-Length: " + resp.Length + "\r\n\r\n";
+            byte[] hb = Encoding.ASCII.GetBytes(hd);
+            st.Write(hb, 0, hb.Length);
+            st.Write(resp, 0, resp.Length);
+            st.Flush();
+        }
+        catch { }
+        finally { try { c.Close(); } catch { } }
+    }
+
+    static string JS(string s)
+    {
+        var sb = new StringBuilder("\"");
+        foreach (char c in (s ?? ""))
+        {
+            if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+            else if (c < 32) sb.Append(' ');
+            else sb.Append(c);
+        }
+        return sb.Append('"').ToString();
+    }
+
+    static long IconStamp(App a)
+    {
+        try { if (a.Png != null && File.Exists(a.Png)) return File.GetLastWriteTimeUtc(a.Png).Ticks / 10000000L; } catch { }
+        return 0;
+    }
+    string TagsJson(App a)
+    {
+        var m = GetMeta(a, false);
+        var sb = new StringBuilder("[");
+        if (m != null) for (int i = 0; i < m.Tags.Count; i++) { if (i > 0) sb.Append(','); sb.Append(JS(m.Tags[i])); }
+        return sb.Append(']').ToString();
+    }
+    string GoalOf(App a) { var m = GetMeta(a, false); return m == null ? "" : m.Goal; }
+    bool DoneOf(App a) { var m = GetMeta(a, false); return m != null && m.Done; }
+    string NoteOf(App a) { var m = GetMeta(a, false); return m == null ? "" : m.Note; }
+
+    string BuildPhoneJson()
+    {
+        LoadChat();
+        double totRam = TotalRamMb();
+        int cur, best;
+        StreakInfo(out cur, out best);
+        long week = 0;
+        var today = DateTime.Now.Date;
+        for (int i = 0; i < 7; i++)
+        {
+            Dictionary<string, long> dm;
+            if (dayLog.TryGetValue(DayKey(today.AddDays(-i)), out dm))
+                foreach (var kv in dm) week += kv.Value;
+        }
+        var sb = new StringBuilder("{");
+        sb.Append("\"pv\":1,\"ver\":").Append(JS(Ver)).Append(",\"name\":").Append(JS((ProfName() ?? "").Replace('\n', ' ')));
+        sb.Append(",\"total\":").Append((long)TotalSec()).Append(",\"games\":").Append(apps.Count).Append(",\"favs\":").Append((int)FavCount());
+        sb.Append(",\"week\":").Append(week).Append(",\"streak\":").Append(best).Append(",\"ach\":").Append(UnlockedCount()).Append(",\"achTot\":").Append(achs.Count);
+        sb.Append(",\"ramTot\":").Append((int)totRam).Append(",\"bgv\":").Append(BgStamp());
+        sb.Append(",\"plats\":[");
+        for (int i = 1; i < PlatNames.Length; i++) { if (i > 1) sb.Append(','); sb.Append(JS(PlatNames[i])); }
+        sb.Append("],\"achs\":[");
+        for (int i = 0; i < achs.Count; i++)
+        {
+            double cv = 0; try { cv = achs[i].Cur(); } catch { }
+            if (i > 0) sb.Append(',');
+            sb.Append("{\"i\":").Append(JS(achs[i].Id)).Append(",\"n\":").Append(JS(achs[i].Name)).Append(",\"d\":").Append(JS(achs[i].Desc))
+              .Append(",\"g\":").Append(((long)achs[i].Goal).ToString()).Append(",\"c\":").Append(((long)cv).ToString())
+              .Append(",\"u\":").Append(achDone.ContainsKey(achs[i].Id) ? 1 : 0).Append('}');
+        }
+        sb.Append("],\"apps\":[");
+        var list = new List<App>(apps);
+        list.Sort((x, y) => y.PlaySec.CompareTo(x.PlaySec));
+        int n = 0;
+        foreach (var a in list)
+        {
+            if (n >= 400) break;
+            double ram = 0, cpu = 0, gpu = -1; int sess = 0, lvl = -1;
+            if (n < 60 && a.PlaySec > 0)
+            {
+                PerfOf(a.Exe, out ram, out cpu, out gpu, out sess);
+                if (sess > 0) { int l; Verdict(totRam > 0 ? ram / totRam * 100.0 : 0, ram, cpu, gpu, out l); lvl = l; }
+            }
+            if (n > 0) sb.Append(',');
+            sb.Append("{\"n\":").Append(JS(a.Label)).Append(",\"sec\":").Append(a.PlaySec).Append(",\"runs\":").Append(a.Launches)
+              .Append(",\"id\":").Append(JS(PId(a))).Append(",\"last\":").Append(a.LastRun).Append(",\"ic\":").Append(IconStamp(a))
+              .Append(",\"fav\":").Append(a.Fav ? 1 : 0).Append(",\"plat\":").Append(JS(a.Plat ?? "")).Append(",\"lvl\":").Append(lvl)
+              .Append(",\"tags\":").Append(TagsJson(a)).Append(",\"goal\":").Append(JS(GoalOf(a))).Append(",\"done\":").Append(DoneOf(a) ? 1 : 0)
+              .Append(",\"note\":").Append(JS(NoteOf(a).Replace("\n", "\u00b6")))
+              .Append(",\"ram\":").Append((int)ram).Append(",\"cpu\":").Append((int)cpu).Append(",\"gpu\":").Append((int)gpu).Append('}');
+            n++;
+        }
+        sb.Append("],\"rooms\":[");
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append("{\"code\":").Append(JS(rooms[i].Code)).Append(",\"label\":").Append(JS(rooms[i].Label)).Append('}');
+        }
+        sb.Append("]}");
+        return sb.ToString();
+    }
+
+    void PhoneRebuild()
+    {
+        string ips = LocalIps();
+        phoneAddr = ips.Length == 0 ? "aucun réseau détecté" : ips.Replace(",", " ou ") + " : " + phoneUsed;
+        phoneQr = ips.Length == 0 || phoneUsed == 0 ? null : Qr.Encode("PLK1|" + ips + "|" + phoneUsed + "|" + phoneTok);
+    }
+
+    void PhoneOpen()
+    {
+        if (lite) return;
+        if (phoneTok == null) phoneTok = RandHex(16);
+        phoneOn = true;
+        SavePhone();
+        PhoneStart();
+        PhoneRebuild();
+        phoneOpen = true;
+        Invalidate();
+    }
+
+    void PhoneClick(Point pt)
+    {
+        if (!rPhone.Contains(pt) || rPhClose.Contains(pt)) { phoneOpen = false; Invalidate(); return; }
+        if (rPhNew.Contains(pt))
+        {
+            phoneTok = RandHex(16);
+            phoneSeen = 0;
+            SavePhone();
+            PhoneRebuild();
+        }
+        else if (rPhSw.Contains(pt))
+        {
+            phoneOn = !phoneOn;
+            SavePhone();
+            if (phoneOn) { PhoneStart(); PhoneRebuild(); } else PhoneStop();
+        }
+        Invalidate();
+    }
+
+    void DrawPhone(Graphics g)
+    {
+        if (!phoneOpen) return;
+        using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillRectangle(b, 0, 0, VW, VH);
+        int w = 380, h = 520;
+        var P = new Rectangle((VW - w) / 2, Math.Max(M, (VH - h) / 2), w, h);
+        rPhone = P;
+        using (var p = RA(P, 18))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Lier un téléphone", fT, cText, new RectangleF(P.X + 20, P.Y + 16, P.Width - 40, 28), sfLM);
+        Txt(g, "Ouvre PLauncher sur ton téléphone (même Wi-Fi), onglet Lien, puis scanne ce code.", fS, cSub,
+            new RectangleF(P.X + 20, P.Y + 48, P.Width - 40, 34), sfLW);
+        var qa = new Rectangle(P.X + (P.Width - 240) / 2, P.Y + 92, 240, 240);
+        using (var p = RA(qa, 10)) g.FillPath(Brushes.White, p);
+        if (phoneQr != null && phoneOn)
+        {
+            int n = phoneQr.GetLength(0), q = 3;
+            float cell = (qa.Width - 16) / (float)(n + q * 2);
+            float ox = qa.X + 8 + q * cell, oy = qa.Y + 8 + q * cell;
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.None;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                    if (phoneQr[y, x]) g.FillRectangle(Brushes.Black, (float)Math.Floor(ox + x * cell), (float)Math.Floor(oy + y * cell), (float)Math.Ceiling(cell), (float)Math.Ceiling(cell));
+            g.SmoothingMode = old;
+        }
+        else Txt(g, phoneOn ? "Aucun réseau détecté" : "Synchro désactivée", fN, Color.FromArgb(60, 60, 60), qa, sfCM);
+        string st;
+        if (phoneErr != null) st = phoneErr;
+        else if (phoneSeen > 0)
+        {
+            long s = (DateTime.UtcNow.Ticks - phoneSeen) / TimeSpan.TicksPerSecond;
+            st = "Téléphone synchronisé : il y a " + (s < 90 ? s + " s" : (s / 60) + " min");
+        }
+        else st = "En attente du téléphone…";
+        Txt(g, st, fB, phoneSeen > 0 ? Color.FromArgb(80, 200, 120) : cText, new RectangleF(P.X + 20, qa.Bottom + 12, P.Width - 40, 22), sfCM);
+        Txt(g, "Adresse : " + (phoneAddr ?? "—"), fS, cSub, new RectangleF(P.X + 20, qa.Bottom + 36, P.Width - 40, 18), sfCM);
+        Txt(g, "Si rien ne se passe, autorise PLauncher dans le pare-feu Windows (réseau privé).", fS, cSub,
+            new RectangleF(P.X + 24, qa.Bottom + 58, P.Width - 48, 32), sfCW);
+        Txt(g, "Synchro active", fN, cText, new RectangleF(P.X + 20, P.Bottom - 118, P.Width - 100, 26), sfLM);
+        rPhSw = new Rectangle(P.Right - 20 - 44, P.Bottom - 118, 44, 26);
+        DrawMiniSw(g, rPhSw, phoneOn);
+        int bw = (P.Width - 40 - 8) / 2;
+        rPhNew = new Rectangle(P.X + 20, P.Bottom - 70, bw, 40);
+        rPhClose = new Rectangle(rPhNew.Right + 8, P.Bottom - 70, P.Width - 40 - bw - 8, 40);
+        DrawSetBtn(g, rPhNew, "Nouveau code");
+        using (var p = RA(rPhClose, 10)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+        Txt(g, "Fermer", fB, Color.FromArgb(40, 30, 0), rPhClose, sfCM);
     }
 }
 
