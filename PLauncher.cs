@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.0.10.0")]
-[assembly: AssemblyFileVersion("0.0.10.0")]
+[assembly: AssemblyVersion("0.0.11.0")]
+[assembly: AssemblyFileVersion("0.0.11.0")]
 
 class App
 {
@@ -24,6 +24,9 @@ class App
     public DateTime Mod;
     public bool Loaded, Custom, Anim, Drop;
     public Image Img;
+    public Image[] Fr;
+    public int[] Dl;
+    public int Fi, FNext;
     public Rectangle Rect;
     public int Group;
     public bool FxNew, Sel, Lift, Fav;
@@ -165,6 +168,7 @@ partial class Canvas : Control
         InitV4();
         InitV5();
         InitV6();
+        InitV7();
     }
 
     // ================= helpers =================
@@ -356,7 +360,7 @@ partial class Canvas : Control
     public static bool IsImg(string f)
     {
         var x = Path.GetExtension(f).ToLowerInvariant();
-        return x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".bmp" || x == ".ico";
+        return x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".bmp" || x == ".ico" || x == ".gif";
     }
 
     static string Dur(long s)
@@ -580,6 +584,7 @@ partial class Canvas : Control
 
     void LoadImg(App a)
     {
+        FreeGif(a);
         if (a.Img != null) { a.Img.Dispose(); a.Img = null; }
         a.Custom = false;
         try
@@ -963,7 +968,7 @@ partial class Canvas : Control
         DrawFilter(g);
         DrawTagFilter(g);
         DrawBgBtn(g);
-        if (tab == 2) DrawChatTab(g); else DrawSide(g);
+        if (tab == 2) DrawChatTab(g); else if (tab == 3) DrawInputTab(g); else DrawSide(g);
         DrawUpdBanner(g);
         DrawMenu(g);
         DrawBinPop(g);
@@ -1174,7 +1179,7 @@ partial class Canvas : Control
 
     void DrawApps(Graphics g, Rectangle clip)
     {
-        if (tab == 2) return;
+        if (tab >= 2) return;
         if (tab == 0) { DrawHome(g, clip); return; }
         var st = g.Save();
         if (scroll) g.SetClip(rView, CombineMode.Intersect);
@@ -1251,7 +1256,7 @@ partial class Canvas : Control
         using (var p = RA(r, 10))
         {
             using (var b = new SolidBrush(tileC)) g.FillPath(b, p);
-            DrawImgTile(g, a.Img, r, p);
+            DrawImgTile(g, ImgOf(a), r, p);
             if (a.Glow > 0.01f) GlowRing(g, p, Gold, a.Glow);
             if (a.FxGlow > 0.01f) GlowRing(g, p, a.FxCol, a.FxGlow);
             if (a == pressApp && dragApp == null)
@@ -1434,7 +1439,7 @@ partial class Canvas : Control
         using (var p = RA(ic, 10))
         {
             using (var b = new SolidBrush(cTile)) g.FillPath(b, p);
-            DrawImgTile(g, a.Img, ic, p);
+            DrawImgTile(g, ImgOf(a), ic, p);
             if (a.Sel)
                 using (var pen = new Pen(Color.FromArgb(240, 200, 70), 2.5f)) g.DrawPath(pen, p);
         }
@@ -1578,7 +1583,7 @@ partial class Canvas : Control
         Txt(g, "0 s", fS, cSub, new RectangleF(tx0 - 8, ty + 12, 40, 16), sfLM);
         Txt(g, "5 s", fS, cSub, new RectangleF(tx1 - 32, ty + 12, 40, 16), sfRM);
 
-        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 790, iw, 20), sfLM);
+        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 828, iw, 20), sfLM);
         using (var p = RA(rUpd, 12))
         {
             using (var b = new SolidBrush(updHot ? Color.FromArgb(40, gold) : Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
@@ -1593,7 +1598,7 @@ partial class Canvas : Control
         if (!updBusy)
             Txt(g, "ou clique pour le choisir", fS, cSub, new RectangleF(rUpd.X, rUpd.Y + 30, rUpd.Width, 16), sfCM);
         if (updMsg != null)
-            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 876, iw, 16), sfLM);
+            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 914, iw, 16), sfLM);
         DrawSettingsExtra(g, P, ix, iw, y0, gold, dk);
         g.Restore(stS);
     }
@@ -1653,6 +1658,7 @@ partial class Canvas : Control
         if (rTabHome.Contains(p)) return 11;
         if (rTabLib.Contains(p)) return 12;
         if (rTabMsg.Contains(p)) return 19;
+        if (rTabInp.Contains(p)) return 20;
         if (rAvatar.Contains(p)) return 13;
         if (rBgBtn.Contains(p)) return 14;
         if (rTagL.Contains(p)) return 15;
@@ -1687,7 +1693,7 @@ partial class Canvas : Control
 
     App HitApp(Point p, App skip)
     {
-        if (tab == 2) return null;
+        if (tab >= 2) return null;
         if (scroll && !rView.Contains(p)) return null;
         var q = new Point(p.X, p.Y + sy);
         foreach (var a in apps) if (a != skip && !a.Lift && a.Rect.Contains(q)) return a;
@@ -1711,7 +1717,7 @@ partial class Canvas : Control
 
     Grp BrushAt(Point p)
     {
-        if (tab == 2) return null;
+        if (tab >= 2) return null;
         if (scroll && !rView.Contains(p)) return null;
         var q = new Point(p.X, p.Y + sy);
         foreach (var gp in groups)
@@ -1741,7 +1747,7 @@ partial class Canvas : Control
         if (ph != playHot) { playHot = ph; if (a != null) Inv(a); }
         var hp = (hb == 0 && a == null && !pop) ? HitPlat(pt) : null;
         if (hp != hovPlat) { hovPlat = hp; Invalidate(); }
-        Cursor = (hb != 0 || a != null || hp != null || SideHot(pt) || HubHot(pt) || ChatHot(pt) || UpdHot(pt) || (profOpen && ProfNameRect().Contains(pt)) || wg != null || onBin || (setOpen && rSet.Contains(pt)) || (linkOpen && rLinkSend.Contains(pt))) ? Cursors.Hand : Cursors.Default;
+        Cursor = (hb != 0 || a != null || hp != null || SideHot(pt) || HubHot(pt) || ChatHot(pt) || InputHot(pt) || UpdHot(pt) || (profOpen && ProfNameRect().Contains(pt)) || wg != null || onBin || (setOpen && rSet.Contains(pt)) || (linkOpen && rLinkSend.Contains(pt))) ? Cursors.Hand : Cursors.Default;
     }
 
     void SetShown(App a)
@@ -1809,7 +1815,7 @@ partial class Canvas : Control
         if (linkOpen) return;
         if (profOpen) return;
         if (hubOpen) return;
-        if (tab == 2) return;
+        if (tab >= 2) return;
         if (palGrp != null) return;
         if (BrushAt(e.Location) != null) return;
         var bi = BinItemAt(e.Location);
@@ -1885,6 +1891,7 @@ partial class Canvas : Control
             }
             if (hb == 0 && UpdBannerClick(e.Location)) return;
             if (hb == 0 && tab == 2) { ChatClick(e.Location); return; }
+            if (hb == 0 && tab == 3) { InputClick(e.Location); return; }
             if (hb == 0 && rSide.Contains(e.Location)) { DetailClick(e.Location); return; }
             var bg = BrushAt(e.Location);
             if (bg != null) { OpenPal(bg); return; }
@@ -1892,6 +1899,7 @@ partial class Canvas : Control
             else if (hb == 11) SetTab(0);
             else if (hb == 12) SetTab(1);
             else if (hb == 19) SetTab(2);
+            else if (hb == 20) SetTab(3);
             else if (hb == 13) ToggleProf();
             else if (hb == 14) BgMenu();
             else if (hb == 3) ToggleDel();
@@ -1950,6 +1958,7 @@ partial class Canvas : Control
         if (edTb != null) EndEd(true);
         if (HubWheel(e.Location, e.Delta)) return;
         if (tab == 2 && !(setOpen && rSet.Contains(e.Location))) { ChatWheel(e.Location, e.Delta); return; }
+        if (tab == 3 && !(setOpen && rSet.Contains(e.Location))) { InputWheel(e.Location, e.Delta); return; }
         if (rSide.Contains(e.Location) && !(setOpen && rSet.Contains(e.Location))) { sideSy = Math.Max(0, Math.Min(sideMax, sideSy - e.Delta / 3)); SideLayout(); Invalidate(rSide); return; }
         if (setOpen && rSet.Contains(e.Location)) { SetWheel(e.Delta); return; }
         if (!scroll) return;
@@ -2226,7 +2235,7 @@ partial class Canvas : Control
     void LayoutSet()
     {
         if (!setOpen) { rSet = Rectangle.Empty; return; }
-        const int content = 930;
+        const int content = 968;
         int w = 312;
         int x = Math.Max(M, Math.Min(rGear.Right - w, VW - M - w));
         int y = rMenu.Bottom + 8;
@@ -2240,7 +2249,7 @@ partial class Canvas : Control
         rSwBar = new Rectangle(x + w - 16 - 44, y0 + 66, 44, 26);
         rSwWheel = new Rectangle(x + w - 16 - 44, y0 + 104, 44, 26);
         rSlider = new Rectangle(ix + 6, y0 + 170, iw - 12, 24);
-        rUpd = new Rectangle(ix, y0 + 814, iw, 56);
+        rUpd = new Rectangle(ix, y0 + 852, iw, 56);
         rSwDark = new Rectangle(x + w - 16 - 44, y0 + 226, 44, 26);
         rSwSort = new Rectangle(x + w - 16 - 44, y0 + 264, 44, 26);
         rSwStart = new Rectangle(x + w - 16 - 44, y0 + 302, 44, 26);
@@ -2914,7 +2923,12 @@ partial class Canvas : Control
         try
         {
             string dest = null;
-            if (src != null)
+            if (src != null && IsGifPath(src) && new FileInfo(src).Length <= 3145728)
+            {
+                dest = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".gif");
+                File.Copy(src, dest, true);
+            }
+            else if (src != null)
             {
                 dest = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".png");
                 using (var s = File.OpenRead(src))
@@ -3044,7 +3058,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.0.10";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.0.11";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -4364,7 +4378,7 @@ partial class Canvas
 
     bool SideHot(Point pt)
     {
-        return tab != 2 && detailApp != null && rSide.Contains(pt) &&
+        return tab < 2 && detailApp != null && rSide.Contains(pt) &&
                (rDetPlay.Contains(pt) || rDetFav.Contains(pt) || rDetPlL.Contains(pt) || rDetPlR.Contains(pt) || SideExtraHot(pt));
     }
 
@@ -4451,14 +4465,14 @@ partial class Canvas
             gp.Paths.Clear();
         }
         visCount = 0;
-        int totalH = tab == 2 ? 0 : (tab == 1 ? LayoutLibrary(top, availW) : LayoutHome(top, availW));
+        int totalH = tab >= 2 ? 0 : (tab == 1 ? LayoutLibrary(top, availW) : LayoutHome(top, availW));
         int avail = H - top - M;
         scroll = totalH > avail && avail > 80;
         maxSy = scroll ? totalH - avail : 0;
         sy = Math.Max(0, Math.Min(sy, maxSy));
         rView = scroll ? new Rectangle(0, top, mainW, avail) : Rectangle.Empty;
         rBgBtn = new Rectangle(mainW - ML - 34, navH + 16, 34, 30);
-        if (tab == 2) rBgBtn = Rectangle.Empty;
+        if (tab >= 2) rBgBtn = Rectangle.Empty;
         BuildBgCache();
         SideLayout();
         if (binOpen && !TrashOn()) binOpen = false;
@@ -4477,7 +4491,8 @@ partial class Canvas
         rTabHome = new Rectangle(58, 0, 86, navH);
         rTabLib = new Rectangle(rTabHome.Right, 0, 128, navH);
         rTabMsg = new Rectangle(rTabLib.Right, 0, 116, navH);
-        int sx = rTabMsg.Right + 16;
+        rTabInp = new Rectangle(rTabMsg.Right, 0, 86, navH);
+        int sx = rTabInp.Right + 16;
         int sw = Math.Max(110, Math.Min(460, rHub.X - 16 - sx));
         rSrchField = new Rectangle(sx, (navH - 34) / 2, sw, 34);
         rSearch = rSrchField;
@@ -4643,7 +4658,8 @@ partial class Canvas
         DrawTab(g, rTabLib, "Bibliothèque", tab == 1, btnHover == 12);
         DrawTab(g, rTabMsg, "Messages", tab == 2, btnHover == 19);
         DrawMsgBadge(g);
-        if (tab != 2) DrawSearch(g);
+        DrawTab(g, rTabInp, "Input", tab == 3, btnHover == 20);
+        if (tab < 2) DrawSearch(g);
         DrawTrashBtn(g);
         DrawRoul(g);
         DrawHubBtn(g);
@@ -4680,7 +4696,7 @@ partial class Canvas
                 gp.AddEllipse(r);
                 g.SetClip(gp, CombineMode.Intersect);
             }
-            g.DrawImage(avatar, r);
+            g.DrawImage(avFr != null ? avFr[avFi % avFr.Length] : avatar, r);
             g.Restore(st);
         }
         else
@@ -4856,7 +4872,7 @@ partial class Canvas
         using (var p = RA(sArt, 4))
         {
             using (var b = new SolidBrush(cTile)) g.FillPath(b, p);
-            DrawImgTile(g, a.Img, sArt, p);
+            DrawImgTile(g, ImgOf(a), sArt, p);
         }
         bool tag = a.Runs > 0 || a == chosen;
         Txt(g, a.Label, fM, cText, new RectangleF(S.X + pad, sTitleY, S.Width - 2 * pad - (tag ? 96 : 0), 30), sfLM);
@@ -5056,6 +5072,7 @@ partial class Canvas
             bmp.Save(avatarPath, ImageFormat.Png);
             if (avatar != null) avatar.Dispose();
             avatar = bmp;
+            AvatarGif(f);
             Invalidate();
         }
         catch { }
@@ -6486,7 +6503,7 @@ partial class Canvas
             if (k == 5 || k == 10) CloseAllPop();
             return true;
         }
-        if (tab == 2) { if (k == 5) SetTab(0); return true; }
+        if (tab >= 2) { if (k == 5) SetTab(0); return true; }
         switch (k)
         {
             case 0: MovePad(0, -1); break;
@@ -6642,6 +6659,7 @@ partial class Canvas
         rExp = new Rectangle(ix, y0 + 674, bw, 34);
         rImp = new Rectangle(ix + bw + 8, y0 + 674, iw - bw - 8, 34);
         rSwPad = new Rectangle(x + w - 16 - 44, y0 + 748, 44, 26);
+        rSwHide = new Rectangle(x + w - 16 - 44, y0 + 786, 44, 26);
     }
 
     void DrawSetBtn(Graphics g, Rectangle r, string t)
@@ -6662,10 +6680,13 @@ partial class Canvas
         Txt(g, profMsg ?? "Changer de PC : exporte ici, importe là-bas.", fS, cSub, new RectangleF(ix, y0 + 710, iw, 34), sfLW);
         Txt(g, "Mode manette / clavier", fN, cText, new RectangleF(ix, y0 + 748, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwPad, padOn);
+        Txt(g, "Masquer les codes de groupe", fN, cText, new RectangleF(ix, y0 + 786, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwHide, hideCodes);
     }
 
     bool SetV4Click(Point pt)
     {
+        if (rSwHide.Contains(pt)) { hideCodes = !hideCodes; SaveInput(); return true; }
         if (rExp.Contains(pt)) { ExportProfile(); return true; }
         if (rImp.Contains(pt)) { ImportDialog(); return true; }
         if (rSwPad.Contains(pt))
@@ -7818,7 +7839,7 @@ partial class Canvas
     void ShareStats()
     {
         if (CurRoom() == null) return;
-        ChatPost(BuildStatsText(), true);
+        if (!ChatPost(BuildStatsText(), true)) return;
         Unlock("share");
     }
 
@@ -7830,19 +7851,32 @@ partial class Canvas
             Invalidate(rHubP);
             return;
         }
-        ChatPost(BuildStatsText(), true);
+        if (!ChatPost(BuildStatsText(), true)) { Invalidate(rHubP); return; }
         Unlock("share");
         CloseHub();
         SetTab(2);
     }
 
     // ---------- actions ----------
-    void ChatPost(string text, bool stat)
+    bool ChatPost(string text, bool stat)
     {
         var r = CurRoom();
-        if (r == null) return;
+        if (r == null) return false;
         text = (text ?? "").Trim();
-        if (text.Length == 0) return;
+        if (text.Length == 0) return false;
+        if (stat)
+        {
+            long left = StatLeftSec();
+            if (left > 0)
+            {
+                shareMsg = "Carte de stats déjà envoyée : réessaie dans " + FmtLeft(left) + ".";
+                chatStatus = shareMsg;
+                Invalidate();
+                return false;
+            }
+            statLast = DateTime.UtcNow.Ticks;
+            SaveInput();
+        }
         if (!stat && text.Length > 300) text = text.Substring(0, 300);
         var m = new ChatMsg();
         m.Id = RandHex(4); m.Cid = chatCid;
@@ -7853,6 +7887,7 @@ partial class Canvas
         SaveLog();
         Invalidate();
         ChatSync();
+        return true;
     }
 
     void NewRoom()
@@ -7864,7 +7899,7 @@ partial class Canvas
         SelectRoom(r);
         SaveRooms();
         try { Clipboard.SetText(r.Code); chatStatus = "Code copié : envoie-le à tes amis"; copiedTick = Environment.TickCount; }
-        catch { chatStatus = "Code du groupe : " + r.Code; }
+        catch { chatStatus = hideCodes ? "Copie impossible (code masqué dans les Réglages)" : "Code du groupe : " + r.Code; }
         Invalidate();
         ChatSync();
     }
@@ -7905,7 +7940,7 @@ partial class Canvas
 
     void TabChanged()
     {
-        if (srchBox != null) srchBox.Visible = tab != 2;
+        if (srchBox != null) srchBox.Visible = tab < 2;
         if (tab == 2)
         {
             LoadChat();
@@ -7918,6 +7953,7 @@ partial class Canvas
             ChatSync();
         }
         else tbMode = 0;
+        PollCtl();
     }
 
     void LeaveRoom()
@@ -8247,6 +8283,7 @@ partial class Canvas
         DrawChatList(g, cur);
         DrawChatConv(g, cur);
         DrawChatSide(g, cur);
+        if (hideCodes) DrawHideNote(g);
     }
 
     void DrawChatList(Graphics g, ChatRoom cur)
@@ -8459,12 +8496,17 @@ partial class Canvas
             using (var b = new SolidBrush(cField)) g.FillPath(b, p);
             using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
         }
-        Txt(g, r.Code, fN, cText, new RectangleF(codeR.X + 10, codeR.Y, codeR.Width - 14, codeR.Height), sfLM);
+        Txt(g, hideCodes ? "PL-••••-••••-••••-••••" : r.Code, fN, cText, new RectangleF(codeR.X + 10, codeR.Y, codeR.Width - 14, codeR.Height), sfLM);
         rSideCopy = new Rectangle(codeR.Right + 6, y, 78, 34);
         bool cop = copiedTick != 0 && Environment.TickCount - copiedTick <= 2500;
         using (var p = RA(rSideCopy, 4)) using (var b = new SolidBrush(cop ? Color.FromArgb(60, 200, 110) : Gold)) g.FillPath(b, p);
         Txt(g, cop ? "Copié ✓" : "Copier", fB, dk, rSideCopy, sfCM);
-        y += 46;
+        if (hideCodes)
+        {
+            Txt(g, "Masqué dans les Réglages", fS, cSub, new RectangleF(S.X + pad, codeR.Bottom + 3, S.Width - pad * 2, 16), sfLM);
+            y += 62;
+        }
+        else y += 46;
 
         Txt(g, "Membres", fS, cSub, new RectangleF(S.X + pad, y, S.Width - pad * 2, 16), sfLM);
         y += 22;
@@ -8586,9 +8628,974 @@ partial class Canvas
     }
 }
 
+class KDef { public float X, Y, W, H; public int Vk; public string L; }
+
+class InputOverlay : Form
+{
+    public Canvas C;
+
+    public InputOverlay(Canvas c)
+    {
+        C = c;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        TopMost = true;
+        BackColor = Color.FromArgb(16, 17, 22);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+    }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x80 | 0x08000000 | 0x20 | 0x80000;   // toolwindow, noactivate, transparent (click-through), layered
+            return cp;
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x84) { m.Result = (IntPtr)(-1); return; }   // HTTRANSPARENT
+        base.WndProc(ref m);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(BackColor);
+        if (C != null) C.PaintInput(e.Graphics, ClientRectangle, true);
+        using (var pen = new Pen(Color.FromArgb(60, 64, 78), 1f))
+            e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+    }
+}
+
+partial class Canvas
+{
+    // ================= v0.0.11 : settings stored in input.txt =================
+    static readonly string inputFile = Path.Combine(dir, "input.txt");
+    static readonly string avatarGifPath = Path.Combine(dir, "avatar.gif");
+    const int StatCdSec = 30 * 60;
+
+    bool hideCodes;
+    long statLast;
+    int inpKb = 4, inpMs = 1, inpPad = 1;
+    bool inpShowKb = true, inpShowMs = true, inpShowPad = true, ovOn, ovAuto = true;
+    int ovCorner = 3, ovSize = 1, ovAlpha = 1;
+
+    Timer gifTimer, extTimer, inpTimer, ovWatch;
+    InputOverlay ov;
+    Rectangle rTabInp, rSwHide, rInpL;
+    List<KeyValuePair<Rectangle, int>> inpHits = new List<KeyValuePair<Rectangle, int>>();
+    int inpSy, inpMax;
+
+    // GIF state
+    Image[] avFr; int[] avDl; int avFi, avNext;
+    bool gifLive;
+
+    // live input state
+    bool[] kd = new bool[256];
+    ushort pBtn; byte pLT, pRT; short pLX, pLY, pRX, pRY;
+    bool pHas;
+    int pSlot = -1, pScan, inpSig;
+    Dictionary<int, bool> extPids = new Dictionary<int, bool>();
+    List<KDef>[] kbCache = new List<KDef>[5];
+    Dictionary<int, Font> kfCache = new Dictionary<int, Font>();
+
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint code, uint type, IntPtr hkl);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int acc, bool inh, int pid);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder sb, ref int size);
+
+    static readonly SolidBrush bKeyOff = new SolidBrush(Color.FromArgb(46, 49, 61));
+    static readonly SolidBrush bKeyOn = new SolidBrush(Color.FromArgb(222, 182, 72));
+    static readonly SolidBrush bBody = new SolidBrush(Color.FromArgb(30, 32, 41));
+    static readonly SolidBrush bTxtOff = new SolidBrush(Color.FromArgb(176, 180, 196));
+    static readonly SolidBrush bTxtOn = new SolidBrush(Color.FromArgb(40, 30, 0));
+    static readonly Pen pKeyEdge = new Pen(Color.FromArgb(72, 76, 92), 1f);
+
+    void InitV7()
+    {
+        LoadInput();
+        LoadAvatarGif();
+        gifTimer = new Timer();
+        gifTimer.Interval = 70;
+        gifTimer.Tick += GifTick;
+        gifTimer.Start();
+        extTimer = new Timer();
+        extTimer.Interval = 10000;
+        extTimer.Tick += ExtTick;
+        extTimer.Start();
+        inpTimer = new Timer();
+        inpTimer.Interval = 33;
+        inpTimer.Tick += InpTick;
+        ovWatch = new Timer();
+        ovWatch.Interval = 2000;
+        ovWatch.Tick += delegate { OvUpdate(); };
+        ovWatch.Start();
+        OvUpdate();
+    }
+
+    void LoadInput()
+    {
+        try
+        {
+            if (!File.Exists(inputFile)) return;
+            var p = File.ReadAllText(inputFile).Trim().Split('|');
+            long l; int v;
+            if (p.Length > 0) hideCodes = p[0] == "1";
+            if (p.Length > 1 && long.TryParse(p[1], out l)) statLast = l;
+            if (p.Length > 2 && int.TryParse(p[2], out v)) inpKb = Math.Max(0, Math.Min(4, v));
+            if (p.Length > 3 && int.TryParse(p[3], out v)) inpMs = Math.Max(0, Math.Min(1, v));
+            if (p.Length > 4 && int.TryParse(p[4], out v)) inpPad = Math.Max(0, Math.Min(5, v));
+            if (p.Length > 5) inpShowKb = p[5] != "0";
+            if (p.Length > 6) inpShowMs = p[6] != "0";
+            if (p.Length > 7) inpShowPad = p[7] != "0";
+            if (p.Length > 8) ovOn = p[8] == "1";
+            if (p.Length > 9) ovAuto = p[9] != "0";
+            if (p.Length > 10 && int.TryParse(p[10], out v)) ovCorner = Math.Max(0, Math.Min(3, v));
+            if (p.Length > 11 && int.TryParse(p[11], out v)) ovSize = Math.Max(0, Math.Min(2, v));
+            if (p.Length > 12 && int.TryParse(p[12], out v)) ovAlpha = Math.Max(0, Math.Min(2, v));
+        }
+        catch { }
+    }
+
+    void SaveInput()
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(inputFile, (hideCodes ? "1" : "0") + "|" + statLast + "|" + inpKb + "|" + inpMs + "|" + inpPad + "|" +
+                (inpShowKb ? "1" : "0") + "|" + (inpShowMs ? "1" : "0") + "|" + (inpShowPad ? "1" : "0") + "|" +
+                (ovOn ? "1" : "0") + "|" + (ovAuto ? "1" : "0") + "|" + ovCorner + "|" + ovSize + "|" + ovAlpha);
+        }
+        catch { }
+    }
+
+    // ================= stats-card cooldown =================
+    long StatLeftSec()
+    {
+        if (statLast == 0) return 0;
+        long el = (DateTime.UtcNow.Ticks - statLast) / TimeSpan.TicksPerSecond;
+        if (el < 0) { statLast = 0; return 0; }
+        long left = StatCdSec - el;
+        return left > 0 ? left : 0;
+    }
+
+    static string FmtLeft(long s)
+    {
+        return s >= 60 ? ((s + 59) / 60) + " min" : s + " s";
+    }
+
+    // ================= performance of games started outside the launcher =================
+    static string ProcPath(int pid)
+    {
+        IntPtr h = IntPtr.Zero;
+        try
+        {
+            h = OpenProcess(0x1000, false, pid);
+            if (h == IntPtr.Zero) return null;
+            var sb = new StringBuilder(1024);
+            int n = sb.Capacity;
+            if (QueryFullProcessImageName(h, 0, sb, ref n)) return sb.ToString();
+        }
+        catch { }
+        finally { if (h != IntPtr.Zero) CloseHandle(h); }
+        return null;
+    }
+
+    void ExtTick(object o, EventArgs e)
+    {
+        if (!perfOn || apps.Count == 0) return;
+        try
+        {
+            var want = new Dictionary<string, List<App>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in apps)
+            {
+                if (a.Exe == null || !a.Exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || a.Runs > 0) continue;
+                bool busy = false;
+                foreach (var s in perfs) if (s.A == a && !s.Done) { busy = true; break; }
+                if (busy) continue;
+                string n = Path.GetFileNameWithoutExtension(a.Exe);
+                List<App> l;
+                if (!want.TryGetValue(n, out l)) { l = new List<App>(); want[n] = l; }
+                l.Add(a);
+            }
+            if (want.Count == 0) return;
+            int me = Process.GetCurrentProcess().Id;
+            foreach (var p in Process.GetProcesses())
+            {
+                bool keep = false;
+                try
+                {
+                    List<App> l;
+                    if (p.Id != me && !extPids.ContainsKey(p.Id) && want.TryGetValue(p.ProcessName, out l))
+                    {
+                        string f = ProcPath(p.Id);
+                        App hit = null;
+                        if (f != null) foreach (var a in l) if (string.Equals(a.Exe, f, StringComparison.OrdinalIgnoreCase)) { hit = a; break; }
+                        if (hit != null)
+                        {
+                            var ap = hit; var pp = p; int pid = p.Id;
+                            p.EnableRaisingEvents = true;
+                            p.SynchronizingObject = this;
+                            extPids[pid] = true;
+                            keep = true;
+                            PerfStart(ap, p);
+                            p.Exited += (s2, ev2) =>
+                            {
+                                extPids.Remove(pid);
+                                PerfEnd(ap);
+                                Invalidate();
+                                try { pp.Dispose(); } catch { }
+                            };
+                        }
+                    }
+                }
+                catch { }
+                if (!keep) { try { p.Dispose(); } catch { } }
+            }
+        }
+        catch { }
+    }
+
+    // ================= GIF (local file = several frames in one file) =================
+    static bool LoadGif(string path, int size, int maxFrames, out Image[] fr, out int[] dl)
+    {
+        fr = null; dl = null;
+        try
+        {
+            using (var s = File.OpenRead(path))
+            using (var im = Image.FromStream(s, false, false))
+            {
+                var fd = new FrameDimension(im.FrameDimensionsList[0]);
+                int total = im.GetFrameCount(fd);
+                if (total < 2) return false;
+                int n = Math.Min(total, maxFrames);
+                var d = new int[n];
+                byte[] raw = null;
+                try { raw = im.GetPropertyItem(0x5100).Value; } catch { }
+                for (int i = 0; i < n; i++)
+                {
+                    int v = 100;
+                    if (raw != null && i * 4 + 4 <= raw.Length) v = BitConverter.ToInt32(raw, i * 4) * 10;
+                    d[i] = v < 40 ? 100 : Math.Min(v, 2000);
+                }
+                var f = new Image[n];
+                int m = Math.Min(im.Width, im.Height);
+                for (int i = 0; i < n; i++)
+                {
+                    im.SelectActiveFrame(fd, i);
+                    var b = new Bitmap(size, size);
+                    using (var g = Graphics.FromImage(b))
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(im, new Rectangle(0, 0, size, size),
+                            new Rectangle((im.Width - m) / 2, (im.Height - m) / 2, m, m), GraphicsUnit.Pixel);
+                    }
+                    f[i] = b;
+                }
+                fr = f; dl = d;
+                return true;
+            }
+        }
+        catch { return false; }
+    }
+
+    static bool IsGifPath(string p)
+    {
+        return p != null && p.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+    }
+
+    Image ImgOf(App a)
+    {
+        if (a.Fr != null && a.Fi < a.Fr.Length) return a.Fr[a.Fi];
+        return a.Img;
+    }
+
+    void FreeGif(App a)
+    {
+        if (a.Fr == null) return;
+        foreach (var i in a.Fr) if (i != null) { try { i.Dispose(); } catch { } }
+        a.Fr = null; a.Dl = null; a.Fi = 0;
+    }
+
+    void FreeAv()
+    {
+        if (avFr == null) return;
+        foreach (var i in avFr) if (i != null) { try { i.Dispose(); } catch { } }
+        avFr = null; avDl = null; avFi = 0;
+    }
+
+    void LoadAvatarGif()
+    {
+        try
+        {
+            if (!File.Exists(avatarGifPath)) return;
+            Image[] fr; int[] dl;
+            if (LoadGif(avatarGifPath, 128, 48, out fr, out dl))
+            {
+                avFr = fr; avDl = dl; avFi = 0;
+                avNext = Environment.TickCount + dl[0];
+            }
+        }
+        catch { }
+    }
+
+    void AvatarGif(string f)
+    {
+        FreeAv();
+        try
+        {
+            if (IsGifPath(f) && new FileInfo(f).Length <= 4194304) File.Copy(f, avatarGifPath, true);
+            else if (File.Exists(avatarGifPath)) File.Delete(avatarGifPath);
+        }
+        catch { }
+        LoadAvatarGif();
+    }
+
+    void GifTick(object o, EventArgs e)
+    {
+        int now = Environment.TickCount;
+        var h = tab < 2 ? hov : null;
+        if (avFr == null && !gifLive && (h == null || !IsGifPath(h.Png))) return;
+        if (avFr != null && Visible)
+        {
+            var f = FindForm();
+            if (f != null && f.WindowState != FormWindowState.Minimized && now - avNext >= 0)
+            {
+                avFi = (avFi + 1) % avFr.Length;
+                avNext = now + avDl[avFi];
+                Invalidate(Rectangle.Inflate(rAvatar, 4, 4));
+                if (profOpen) Invalidate(Rectangle.Inflate(rProf, 4, 4));
+            }
+        }
+        bool live = false;
+        foreach (var a in apps)
+        {
+            if (a.Fr == null) continue;
+            if (a != h) { FreeGif(a); Inv(a); }
+            else live = true;
+        }
+        if (h != null && IsGifPath(h.Png))
+        {
+            if (h.Fr == null)
+            {
+                Image[] fr; int[] dl;
+                if (LoadGif(h.Png, 96, 40, out fr, out dl)) { h.Fr = fr; h.Dl = dl; h.Fi = 0; h.FNext = now + dl[0]; live = true; }
+            }
+            else if (now - h.FNext >= 0)
+            {
+                h.Fi = (h.Fi + 1) % h.Fr.Length;
+                h.FNext = now + h.Dl[h.Fi];
+                Inv(h);
+            }
+        }
+        gifLive = live;
+    }
+
+    // ================= input overlay =================
+    public void OvToggle()
+    {
+        ovOn = !ovOn;
+        SaveInput();
+        OvUpdate();
+        Invalidate();
+    }
+
+    bool InpAnyDev() { return inpShowKb || inpShowMs || inpShowPad; }
+
+    void OvUpdate()
+    {
+        try
+        {
+            bool want = ovOn && InpAnyDev() && (!ovAuto || perfs.Count > 0);
+            if (want)
+            {
+                if (ov == null || ov.IsDisposed) ov = new InputOverlay(this);
+                ApplyOverlay();
+                if (!ov.Visible) ov.Show();
+            }
+            else if (ov != null && !ov.IsDisposed && ov.Visible) ov.Hide();
+        }
+        catch { }
+        PollCtl();
+    }
+
+    void PollCtl()
+    {
+        if (inpTimer == null) return;
+        bool need = (ov != null && !ov.IsDisposed && ov.Visible) || tab == 3;
+        if (need && !inpTimer.Enabled) inpTimer.Start();
+        else if (!need && inpTimer.Enabled) inpTimer.Stop();
+    }
+
+    float OvUnit() { return ovSize == 0 ? 10f : (ovSize == 1 ? 14f : 19f); }
+
+    void ApplyOverlay()
+    {
+        var dev = new List<int>();
+        float tw, th;
+        InpSizes(dev, out tw, out th);
+        if (dev.Count == 0) return;
+        float u = OvUnit();
+        int w = (int)(tw * u) + 20, h = (int)(th * u) + 20;
+        var sc = Screen.PrimaryScreen.Bounds;
+        int x = (ovCorner == 0 || ovCorner == 2) ? sc.X + 16 : sc.Right - w - 16;
+        int y = (ovCorner == 0 || ovCorner == 1) ? sc.Y + 16 : sc.Bottom - h - 56;
+        ov.Bounds = new Rectangle(x, y, w, h);
+        ov.Opacity = ovAlpha == 0 ? 0.6 : (ovAlpha == 1 ? 0.8 : 0.95);
+        ov.Invalidate();
+    }
+
+    void InpTick(object o, EventArgs e)
+    {
+        int sig = 17;
+        if (inpShowKb || inpShowMs)
+        {
+            for (int v = 1; v < 255; v++)
+            {
+                if (v == 3 || v == 7 || v == 0x0A || v == 0x0B) continue;
+                bool d = (GetAsyncKeyState(v) & 0x8000) != 0;
+                kd[v] = d;
+                if (d) sig = sig * 31 + v;
+            }
+        }
+        if (inpShowPad)
+        {
+            XPAD st;
+            bool got = false;
+            if (pSlot >= 0)
+            {
+                if (XGetState(pSlot, out st) == 0) got = true;
+                else { pSlot = -1; st = new XPAD(); }
+            }
+            else
+            {
+                st = new XPAD();
+                if (++pScan >= 45)
+                {
+                    pScan = 0;
+                    for (int i = 0; i < 4; i++) if (XGetState(i, out st) == 0) { pSlot = i; got = true; break; }
+                }
+            }
+            if (got)
+            {
+                pBtn = st.Buttons; pLT = st.LT; pRT = st.RT; pLX = st.LX; pLY = st.LY; pRX = st.RX; pRY = st.RY;
+                sig = sig * 31 + pBtn; sig = sig * 31 + pLT / 16; sig = sig * 31 + pRT / 16;
+                sig = sig * 31 + pLX / 2048; sig = sig * 31 + pLY / 2048; sig = sig * 31 + pRX / 2048; sig = sig * 31 + pRY / 2048;
+            }
+            if (got != pHas) { pHas = got; sig++; }
+            if (!got) { pBtn = 0; pLT = 0; pRT = 0; pLX = 0; pLY = 0; pRX = 0; pRY = 0; }
+        }
+        if (sig == inpSig) return;
+        inpSig = sig;
+        if (ov != null && !ov.IsDisposed && ov.Visible) ov.Invalidate();
+        if (tab == 3 && Visible) Invalidate(rInpPrev);
+    }
+
+    Rectangle rInpPrev;
+
+    // ----- layout of the devices (units: 1 = one key) -----
+    static float KbW(int k) { return k == 0 ? 15f : (k == 4 ? 23f : 18.5f); }
+    static float KbH(int k) { return k >= 2 ? 6.5f : 5f; }
+
+    void InpSizes(List<int> dev, out float tw, out float th)
+    {
+        tw = 0; th = 0;
+        if (inpShowKb) { dev.Add(0); tw += KbW(inpKb); th = Math.Max(th, KbH(inpKb)); }
+        if (inpShowMs) { if (dev.Count > 0) tw += 1f; dev.Add(1); tw += 4f; th = Math.Max(th, 6f); }
+        if (inpShowPad) { if (dev.Count > 0) tw += 1f; dev.Add(2); tw += 8f; th = Math.Max(th, 5.4f); }
+    }
+
+    static float PF(string s) { return float.Parse(s, System.Globalization.CultureInfo.InvariantCulture); }
+
+    static void KRow(List<KDef> l, float x, float y, string spec)
+    {
+        foreach (var tk0 in spec.Split(' '))
+        {
+            if (tk0.Length == 0) continue;
+            if (tk0[0] == '_') { x += PF(tk0.Substring(1)); continue; }
+            string t = tk0;
+            float w = 1f, h = 1f;
+            int hp = t.LastIndexOf('^');
+            if (hp > 0) { h = PF(t.Substring(hp + 1)); t = t.Substring(0, hp); }
+            int wp = t.LastIndexOf('*');
+            if (wp > 0) { w = PF(t.Substring(wp + 1)); t = t.Substring(0, wp); }
+            int cp = t.LastIndexOf(':');
+            if (cp < 0) continue;
+            var k = new KDef();
+            k.L = t.Substring(0, cp);
+            k.Vk = Convert.ToInt32(t.Substring(cp + 1), 16);
+            k.X = x; k.Y = y; k.W = w; k.H = h;
+            l.Add(k);
+            x += w;
+        }
+    }
+
+    // letters and punctuation follow the physical position, whatever the user's keyboard layout is
+    static void KRemap(List<KDef> l)
+    {
+        try
+        {
+            IntPtr us = LoadKeyboardLayout("00000409", 0);
+            if (us == IntPtr.Zero) return;
+            foreach (var k in l)
+            {
+                bool pos = (k.Vk >= 0x41 && k.Vk <= 0x5A) || (k.Vk >= 0xBA && k.Vk <= 0xDF);
+                if (!pos) continue;
+                uint sc = MapVirtualKeyEx((uint)k.Vk, 0, us);
+                if (sc == 0) continue;
+                uint vk = MapVirtualKey(sc, 3);
+                if (vk == 0) continue;
+                k.Vk = (int)vk;
+                uint ch = MapVirtualKey(vk, 2) & 0xFFFF;
+                if (ch > 32 && ch < 0x2000) k.L = char.ToUpperInvariant((char)ch).ToString();
+            }
+        }
+        catch { }
+    }
+
+    List<KDef> KbKeys(int kind)
+    {
+        if (kbCache[kind] != null) return kbCache[kind];
+        var l = new List<KDef>();
+        bool f = kind >= 2;
+        float y0 = f ? 1.5f : 0f;
+        if (f) KRow(l, 0, 0, @"Échap:1B _1 F1:70 F2:71 F3:72 F4:73 _0.5 F5:74 F6:75 F7:76 F8:77 _0.5 F9:78 F10:79 F11:7A F12:7B");
+        KRow(l, 0, y0, @"`:C0 1:31 2:32 3:33 4:34 5:35 6:36 7:37 8:38 9:39 0:30 -:BD =:BB Retour:08*2");
+        KRow(l, 0, y0 + 1, @"Tab:09*1.5 Q:51 W:57 E:45 R:52 T:54 Y:59 U:55 I:49 O:4F P:50 [:DB ]:DD \:DC*1.5");
+        KRow(l, 0, y0 + 2, @"Maj:14*1.75 A:41 S:53 D:44 F:46 G:47 H:48 J:4A K:4B L:4C ;:BA ':DE Entrée:0D*2.25");
+        KRow(l, 0, y0 + 3, @"Shift:A0*2.25 Z:5A X:58 C:43 V:56 B:42 N:4E M:4D ,:BC .:BE /:BF Shift:A1*2.75");
+        KRow(l, 0, y0 + 4, @"Ctrl:A2*1.25 Win:5B*1.25 Alt:A4*1.25 :20*6.25 AltGr:A5*1.25 Win:5C*1.25 Menu:5D*1.25 Ctrl:A3*1.25");
+        if (kind >= 1 && kind <= 4)
+        {
+            KRow(l, 16.5f, y0 + 3, "↑:26");
+            KRow(l, 15.5f, y0 + 4, "←:25 ↓:28 →:27");
+        }
+        if (kind >= 3)
+        {
+            KRow(l, 15.5f, 0, "Imp:2C Déf:91 Pause:13");
+            KRow(l, 15.5f, y0, "Ins:2D Début:24 PgUp:21");
+            KRow(l, 15.5f, y0 + 1, "Sup:2E Fin:23 PgDn:22");
+        }
+        if (kind == 4)
+        {
+            KRow(l, 19f, y0, "Num:90 ÷:6F ×:6A -:6D");
+            KRow(l, 19f, y0 + 1, "7:67 8:68 9:69 +:6B^2");
+            KRow(l, 19f, y0 + 2, "4:64 5:65 6:66");
+            KRow(l, 19f, y0 + 3, "1:61 2:62 3:63 Entrée:0D^2");
+            KRow(l, 19f, y0 + 4, "0:60*2 .:6E");
+        }
+        KRemap(l);
+        kbCache[kind] = l;
+        return l;
+    }
+
+    Font KeyFont(float px)
+    {
+        int k = (int)(px * 2f);
+        Font f;
+        if (!kfCache.TryGetValue(k, out f))
+        {
+            if (kfCache.Count > 24) { foreach (var x in kfCache.Values) x.Dispose(); kfCache.Clear(); }
+            f = new Font(fam, Math.Max(5f, k / 2f), FontStyle.Bold, GraphicsUnit.Pixel);
+            kfCache[k] = f;
+        }
+        return f;
+    }
+
+    static GraphicsPath RRF(float x, float y, float w, float h, float r)
+    {
+        var p = new GraphicsPath();
+        float d = Math.Max(0.5f, Math.Min(r * 2f, Math.Min(w, h)));
+        p.AddArc(x, y, d, d, 180, 90);
+        p.AddArc(x + w - d, y, d, d, 270, 90);
+        p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+        p.AddArc(x, y + h - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    void InpBox(Graphics g, float x, float y, float w, float h, float r, bool on, string label, float u)
+    {
+        using (var p = RRF(x, y, w, h, r))
+        {
+            g.FillPath(on ? bKeyOn : bKeyOff, p);
+            if (!on) g.DrawPath(pKeyEdge, p);
+        }
+        if (label != null && label.Length > 0 && u >= 13f)
+        {
+            float px = label.Length > 2 ? u * 0.26f : u * 0.36f;
+            g.DrawString(label, KeyFont(px), on ? bTxtOn : bTxtOff, new RectangleF(x - 4, y, w + 8, h), sfCM);
+        }
+    }
+
+    // ----- main painter (tab preview and overlay) -----
+    public void PaintInput(Graphics g, Rectangle R, bool ovl)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        var dev = new List<int>();
+        float tw, th;
+        InpSizes(dev, out tw, out th);
+        if (dev.Count == 0)
+        {
+            Txt(g, "Aucun périphérique sélectionné", fN, Color.FromArgb(150, 154, 170), R, sfCM);
+            return;
+        }
+        float pad = ovl ? 10f : 6f;
+        float u = Math.Min((R.Width - pad * 2) / tw, (R.Height - pad * 2) / th);
+        if (!ovl) u = Math.Min(u, 30f);
+        if (u < 3f) return;
+        float x = R.X + (R.Width - tw * u) / 2f;
+        float oy = R.Y + (R.Height - th * u) / 2f;
+        foreach (int d in dev)
+        {
+            if (d == 0)
+            {
+                float h = KbH(inpKb);
+                DrawKb(g, x, oy + (th - h) * u / 2f, u);
+                x += (KbW(inpKb) + 1f) * u;
+            }
+            else if (d == 1)
+            {
+                DrawMouse(g, x, oy + (th - 6f) * u / 2f, u);
+                x += 5f * u;
+            }
+            else
+            {
+                DrawPad(g, x, oy + (th - 5.4f) * u / 2f, u);
+                x += 9f * u;
+            }
+        }
+    }
+
+    void DrawKb(Graphics g, float ox, float oy, float u)
+    {
+        float gp = u * 0.07f;
+        foreach (var k in KbKeys(inpKb))
+            InpBox(g, ox + k.X * u + gp, oy + k.Y * u + gp, k.W * u - gp * 2, k.H * u - gp * 2, u * 0.16f,
+                k.Vk > 0 && k.Vk < 256 && kd[k.Vk], k.L, u);
+    }
+
+    void DrawMouse(Graphics g, float ox, float oy, float u)
+    {
+        bool l = kd[1], r = kd[2], m = kd[4], b4 = kd[5], b5 = kd[6];
+        using (var p = RRF(ox, oy, 4f * u, 6f * u, 1.9f * u)) { g.FillPath(bBody, p); g.DrawPath(pKeyEdge, p); }
+        float gp = u * 0.08f;
+        using (var p = RRF(ox + gp, oy + gp, 2f * u - gp * 1.5f, 2.5f * u, 0.9f * u)) { g.FillPath(l ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+        using (var p = RRF(ox + 2f * u + gp * 0.5f, oy + gp, 2f * u - gp * 1.5f, 2.5f * u, 0.9f * u)) { g.FillPath(r ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+        using (var p = RRF(ox + 1.72f * u, oy + 0.5f * u, 0.56f * u, 1.3f * u, 0.28f * u)) { g.FillPath(m ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+        if (inpMs == 1)
+        {
+            using (var p = RRF(ox - 0.1f * u, oy + 2.0f * u, 0.55f * u, 0.8f * u, 0.2f * u)) { g.FillPath(b5 ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+            using (var p = RRF(ox - 0.1f * u, oy + 3.0f * u, 0.55f * u, 0.8f * u, 0.2f * u)) { g.FillPath(b4 ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+        }
+    }
+
+    // ----- gamepad -----
+    void PadCirc(Graphics g, float cx, float cy, float r, bool on)
+    {
+        g.FillEllipse(on ? bKeyOn : bKeyOff, cx - r, cy - r, r * 2, r * 2);
+        if (!on) g.DrawEllipse(pKeyEdge, cx - r, cy - r, r * 2, r * 2);
+    }
+
+    void PadStick(Graphics g, float ox, float oy, float u, float cx, float cy, short ax, short ay, bool click)
+    {
+        float x = ox + cx * u, y = oy + cy * u;
+        g.FillEllipse(bBody, x - 0.72f * u, y - 0.72f * u, 1.44f * u, 1.44f * u);
+        g.DrawEllipse(pKeyEdge, x - 0.72f * u, y - 0.72f * u, 1.44f * u, 1.44f * u);
+        float dx = ax / 32768f * 0.3f * u, dy = -ay / 32768f * 0.3f * u;
+        PadCirc(g, x + dx, y + dy, 0.44f * u, click);
+    }
+
+    void PadDpad(Graphics g, float ox, float oy, float u, float cx, float cy)
+    {
+        float x = ox + cx * u, y = oy + cy * u, a = 0.32f * u, L = 0.62f * u;
+        bool up = (pBtn & 1) != 0, dn = (pBtn & 2) != 0, lf = (pBtn & 4) != 0, rt = (pBtn & 8) != 0;
+        g.FillRectangle(up ? bKeyOn : bKeyOff, x - a / 2, y - L, a, L - a / 2 + 0.01f * u);
+        g.FillRectangle(dn ? bKeyOn : bKeyOff, x - a / 2, y + a / 2, a, L - a / 2);
+        g.FillRectangle(lf ? bKeyOn : bKeyOff, x - L, y - a / 2, L - a / 2 + 0.01f * u, a);
+        g.FillRectangle(rt ? bKeyOn : bKeyOff, x + a / 2, y - a / 2, L - a / 2, a);
+        g.FillRectangle(bKeyOff, x - a / 2, y - a / 2, a, a);
+    }
+
+    void PadSym(Graphics g, int which, float x, float y, float r, bool on)
+    {
+        using (var pen = new Pen(on ? Color.FromArgb(40, 30, 0) : Color.FromArgb(176, 180, 196), Math.Max(1f, r * 0.28f)))
+        {
+            float s = r * 0.55f;
+            if (which == 0) { g.DrawLine(pen, x - s, y - s, x + s, y + s); g.DrawLine(pen, x - s, y + s, x + s, y - s); }
+            else if (which == 1) g.DrawEllipse(pen, x - s, y - s, s * 2, s * 2);
+            else if (which == 2) g.DrawRectangle(pen, x - s, y - s, s * 2, s * 2);
+            else g.DrawPolygon(pen, new PointF[] { new PointF(x, y - s * 1.1f), new PointF(x + s * 1.05f, y + s * 0.8f), new PointF(x - s * 1.05f, y + s * 0.8f) });
+        }
+    }
+
+    void PadFaces(Graphics g, float ox, float oy, float u, float cx, float cy, bool sym, bool swap)
+    {
+        float x = ox + cx * u, y = oy + cy * u, d = 0.62f * u, r = 0.3f * u;
+        // bottom, right, left, top  =  0x1000, 0x2000, 0x4000, 0x8000
+        float[] px = { x, x + d, x - d, x };
+        float[] py = { y + d, y, y, y - d };
+        int[] mk = { 0x1000, 0x2000, 0x4000, 0x8000 };
+        string[] nA = { "A", "B", "X", "Y" };
+        string[] nH = { "B", "A", "Y", "X" };
+        for (int i = 0; i < 4; i++)
+        {
+            bool on = (pBtn & mk[i]) != 0;
+            PadCirc(g, px[i], py[i], r, on);
+            if (sym) PadSym(g, i, px[i], py[i], r, on);
+            else if (u >= 12f)
+                g.DrawString((swap ? nH : nA)[i], KeyFont(u * 0.34f), on ? bTxtOn : bTxtOff, new RectangleF(px[i] - r, py[i] - r, r * 2, r * 2), sfCM);
+        }
+    }
+
+    void PadPill(Graphics g, float ox, float oy, float u, float cx, float cy, float w, bool on)
+    {
+        using (var p = RRF(ox + (cx - w / 2) * u, oy + (cy - 0.13f) * u, w * u, 0.26f * u, 0.13f * u))
+        {
+            g.FillPath(on ? bKeyOn : bKeyOff, p);
+            if (!on) g.DrawPath(pKeyEdge, p);
+        }
+    }
+
+    void DrawPad(Graphics g, float ox, float oy, float u)
+    {
+        int k = inpPad;
+        bool retro = k == 5, sym = k == 2 || k == 3, pro = k == 1, hyb = k == 4;
+        // body
+        if (retro)
+        {
+            using (var p = RRF(ox + 0.2f * u, oy + 0.9f * u, 7.6f * u, 3.4f * u, 1.5f * u)) g.FillPath(bBody, p);
+        }
+        else
+        {
+            using (var p = RRF(ox + 0.5f * u, oy + 0.9f * u, 7.0f * u, 2.9f * u, 1.2f * u)) g.FillPath(bBody, p);
+            g.FillEllipse(bBody, ox + 0.3f * u, oy + 1.7f * u, 2.5f * u, 3.5f * u);
+            g.FillEllipse(bBody, ox + 5.2f * u, oy + 1.7f * u, 2.5f * u, 3.5f * u);
+        }
+        // triggers and shoulders
+        if (!retro)
+        {
+            InpBox(g, ox + 1.2f * u, oy, 1.4f * u, 0.5f * u, 0.18f * u, pLT > 30, null, u);
+            InpBox(g, ox + 5.4f * u, oy, 1.4f * u, 0.5f * u, 0.18f * u, pRT > 30, null, u);
+        }
+        InpBox(g, ox + 0.9f * u, oy + 0.56f * u, 2.0f * u, 0.42f * u, 0.16f * u, (pBtn & 0x100) != 0, null, u);
+        InpBox(g, ox + 5.1f * u, oy + 0.56f * u, 2.0f * u, 0.42f * u, 0.16f * u, (pBtn & 0x200) != 0, null, u);
+        if (retro)
+        {
+            PadDpad(g, ox, oy, u, 1.9f, 2.7f);
+            PadFaces(g, ox, oy, u, 6.1f, 2.7f, false, false);
+            PadPill(g, ox, oy, u, 3.4f, 3.5f, 0.6f, (pBtn & 0x20) != 0);
+            PadPill(g, ox, oy, u, 4.6f, 3.5f, 0.6f, (pBtn & 0x10) != 0);
+            return;
+        }
+        if (sym)
+        {
+            PadDpad(g, ox, oy, u, 1.9f, 1.9f);
+            PadFaces(g, ox, oy, u, 6.1f, 1.9f, true, false);
+            PadStick(g, ox, oy, u, 3.1f, 3.55f, pLX, pLY, (pBtn & 0x40) != 0);
+            PadStick(g, ox, oy, u, 4.9f, 3.55f, pRX, pRY, (pBtn & 0x80) != 0);
+            if (k == 3)
+            {
+                InpBox(g, ox + 3.15f * u, oy + 1.15f * u, 1.7f * u, 1.0f * u, 0.25f * u, (pBtn & 0x20) != 0, null, u);
+                PadPill(g, ox, oy, u, 5.2f, 1.0f, 0.5f, (pBtn & 0x10) != 0);
+            }
+            else
+            {
+                PadPill(g, ox, oy, u, 3.45f, 1.5f, 0.6f, (pBtn & 0x20) != 0);
+                PadPill(g, ox, oy, u, 4.55f, 1.5f, 0.6f, (pBtn & 0x10) != 0);
+            }
+            return;
+        }
+        PadStick(g, ox, oy, u, 1.9f, 1.95f, pLX, pLY, (pBtn & 0x40) != 0);
+        PadDpad(g, ox, oy, u, 2.95f, 3.4f);
+        PadFaces(g, ox, oy, u, 6.1f, 1.95f, false, hyb);
+        PadStick(g, ox, oy, u, 5.05f, 3.4f, pRX, pRY, (pBtn & 0x80) != 0);
+        PadPill(g, ox, oy, u, 3.45f, 1.6f, 0.6f, (pBtn & 0x20) != 0);
+        PadPill(g, ox, oy, u, 4.55f, 1.6f, 0.6f, (pBtn & 0x10) != 0);
+        if (pro)
+        {
+            using (var pen = new Pen(Color.FromArgb(110, 114, 130), 1f))
+            {
+                pen.DashStyle = DashStyle.Dot;
+                float[] xs = { 1.8f, 2.3f, 5.7f, 6.2f };
+                foreach (float xx in xs)
+                    using (var p = RRF(ox + xx * u, oy + 4.55f * u, 0.3f * u, 0.8f * u, 0.12f * u)) g.DrawPath(pen, p);
+            }
+        }
+    }
+
+    // ================= Input tab =================
+    bool InputHot(Point pt)
+    {
+        if (tab != 3 || !rInpL.Contains(pt)) return false;
+        foreach (var kv in inpHits) if (kv.Key.Contains(pt)) return true;
+        return false;
+    }
+
+    bool InputClick(Point pt)
+    {
+        if (!rInpL.Contains(pt)) return false;
+        foreach (var kv in inpHits)
+            if (kv.Key.Contains(pt)) { InpCmd(kv.Value); return true; }
+        return false;
+    }
+
+    void InputWheel(Point pt, int delta)
+    {
+        if (!rInpL.Contains(pt)) return;
+        inpSy = Math.Max(0, Math.Min(inpMax, inpSy - delta / 3));
+        Invalidate(rInpL);
+    }
+
+    void InpCmd(int c)
+    {
+        if (c >= 100 && c < 110) { inpKb = c - 100; }
+        else if (c >= 110 && c < 120) inpMs = c - 110;
+        else if (c >= 120 && c < 130) inpPad = c - 120;
+        else if (c == 130) inpShowKb = !inpShowKb;
+        else if (c == 131) inpShowMs = !inpShowMs;
+        else if (c == 132) inpShowPad = !inpShowPad;
+        else if (c == 140) ovOn = !ovOn;
+        else if (c == 141) ovAuto = !ovAuto;
+        else if (c >= 150 && c < 160) ovCorner = c - 150;
+        else if (c >= 160 && c < 170) ovSize = c - 160;
+        else if (c >= 170 && c < 180) ovAlpha = c - 170;
+        SaveInput();
+        OvUpdate();
+        if (ov != null && !ov.IsDisposed && ov.Visible) ApplyOverlay();
+        Invalidate();
+    }
+
+    void InpChips(Graphics g, ref int y, int x0, int maxX, string title, string[] names, int[] cmds, bool[] sel)
+    {
+        Txt(g, title, fS, cSub, new RectangleF(x0, y, maxX - x0, 16), sfLM);
+        y += 20;
+        int x = x0;
+        for (int i = 0; i < names.Length; i++)
+        {
+            int w = (int)g.MeasureString(names[i], fS).Width + 22;
+            if (x + w > maxX && x > x0) { x = x0; y += 32; }
+            var r = new Rectangle(x, y, w, 26);
+            bool on = sel[i];
+            using (var p = RA(r, 8))
+            {
+                using (var b = new SolidBrush(on ? Gold : Mix(cBar, tint, 0.1f))) g.FillPath(b, p);
+                if (!on) using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, names[i], fS, on ? Color.FromArgb(40, 30, 0) : cText, r, sfCM);
+            inpHits.Add(new KeyValuePair<Rectangle, int>(r, cmds[i]));
+            x += w + 6;
+        }
+        y += 38;
+    }
+
+    static bool[] Sel(int n, int cur)
+    {
+        var b = new bool[n];
+        for (int i = 0; i < n; i++) b[i] = i == cur;
+        return b;
+    }
+
+    void DrawInputTab(Graphics g)
+    {
+        if (tab != 3) return;
+        inpHits.Clear();
+        int top = rMenu.Bottom;
+        int lw = Math.Max(300, Math.Min(400, VW * 45 / 100));
+        rInpL = new Rectangle(0, top, lw, VH - top);
+        using (var b = new SolidBrush(cBar)) g.FillRectangle(b, rInpL);
+        using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, rInpL.Right - 1, rInpL.Y, rInpL.Right - 1, rInpL.Bottom);
+        var st = g.Save();
+        g.SetClip(rInpL, CombineMode.Intersect);
+        int x0 = 20, maxX = lw - 20;
+        int y = top + 18 - inpSy;
+        int yStart = y;
+        Txt(g, "Input", fT, cText, new RectangleF(x0, y, maxX - x0, 30), sfLM);
+        y += 34;
+        Txt(g, "Montre tes touches en direct par-dessus le jeu.  Raccourci : Ctrl + Maj + F8", fS, cSub, new RectangleF(x0, y, maxX - x0, 34), sfLW);
+        y += 44;
+
+        InpChips(g, ref y, x0, maxX, "Clavier", new[] { "60 %", "65 %", "Portable", "Sans pavé", "100 %" },
+            new[] { 100, 101, 102, 103, 104 }, Sel(5, inpKb));
+        InpChips(g, ref y, x0, maxX, "Souris", new[] { "Simple", "Boutons latéraux" }, new[] { 110, 111 }, Sel(2, inpMs));
+        InpChips(g, ref y, x0, maxX, "Manette", new[] { "Décalée", "Décalée + palettes", "Symétrique", "Symétrique + tactile", "Hybride", "Rétro filaire" },
+            new[] { 120, 121, 122, 123, 124, 125 }, Sel(6, inpPad));
+        InpChips(g, ref y, x0, maxX, "Afficher", new[] { "Clavier", "Souris", "Manette" }, new[] { 130, 131, 132 },
+            new[] { inpShowKb, inpShowMs, inpShowPad });
+        InpChips(g, ref y, x0, maxX, "Overlay", new[] { "Activé", "Seulement pendant un jeu" }, new[] { 140, 141 },
+            new[] { ovOn, ovAuto });
+        InpChips(g, ref y, x0, maxX, "Position", new[] { "Haut gauche", "Haut droite", "Bas gauche", "Bas droite" },
+            new[] { 150, 151, 152, 153 }, Sel(4, ovCorner));
+        InpChips(g, ref y, x0, maxX, "Taille", new[] { "Petit", "Moyen", "Grand" }, new[] { 160, 161, 162 }, Sel(3, ovSize));
+        InpChips(g, ref y, x0, maxX, "Opacité", new[] { "60 %", "80 %", "95 %" }, new[] { 170, 171, 172 }, Sel(3, ovAlpha));
+
+        int contentH = y - yStart + 36;
+        inpMax = Math.Max(0, contentH - rInpL.Height);
+        if (inpSy > inpMax) inpSy = inpMax;
+        g.Restore(st);
+
+        // live preview
+        var P = new Rectangle(lw + 20, top + 20, VW - lw - 40, Math.Max(120, Math.Min(300, (VH - top) / 2)));
+        rInpPrev = P;
+        using (var p = RA(P, 14))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(16, 17, 22))) g.FillPath(b, p);
+            using (var pen = new Pen(Color.FromArgb(60, 64, 78), 1f)) g.DrawPath(pen, p);
+        }
+        var st2 = g.Save();
+        g.SetClip(Rectangle.Inflate(P, -4, -4), CombineMode.Intersect);
+        PaintInput(g, Rectangle.Inflate(P, -10, -10), false);
+        g.Restore(st2);
+        string note = "Aperçu en direct : appuie sur tes touches, même quand PLauncher n'est pas au premier plan.";
+        if (inpShowPad && !pHas) note += "\nAucune manette détectée (seules les manettes compatibles XInput sont lues).";
+        if (inpPad == 1) note += "\nLes palettes arrière ne sont pas détectables : elles sont dessinées à titre indicatif.";
+        note += "\nEn plein écran exclusif l'overlay peut rester caché : choisis le mode fenêtré sans bordure.";
+        Txt(g, note, fS, cSub, new RectangleF(P.X + 4, P.Bottom + 14, P.Width - 8, 120), sfLW);
+    }
+
+    // ================= hide group codes =================
+    void DrawHideNote(Graphics g)
+    {
+        if (tab != 2 || rMsgList.IsEmpty) return;
+        var L = rMsgList;
+        var r = new Rectangle(L.X + 10, L.Bottom - 58, L.Width - 20, 46);
+        using (var p = RA(r, 10))
+        {
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.1f))) g.FillPath(b, p);
+            using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Codes de groupe masqués (désactivés dans les Réglages)", fS, cSub, new RectangleF(r.X + 10, r.Y + 2, r.Width - 20, r.Height - 4), sfLM);
+    }
+}
+
 class Host : Form
 {
     public Canvas C;
+
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try { RegisterHotKey(Handle, 0x7101, 6, 0x77); } catch { }   // Ctrl + Shift + F8
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        try { UnregisterHotKey(Handle, 0x7101); } catch { }
+        base.OnHandleDestroyed(e);
+    }
 
     public void Bring()
     {
@@ -8600,6 +9607,7 @@ class Host : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x0312 && m.WParam.ToInt32() == 0x7101 && C != null) { try { C.OvToggle(); } catch { } }
         // WM_DEVICECHANGE / DBT_DEVICEARRIVAL for a volume (USB stick)
         if (m.Msg == 0x0219 && C != null && C.UsbOn && m.WParam.ToInt32() == 0x8000)
         {
