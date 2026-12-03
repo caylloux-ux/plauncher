@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.0.5.0")]
-[assembly: AssemblyFileVersion("0.0.5.0")]
+[assembly: AssemblyVersion("0.0.7.0")]
+[assembly: AssemblyFileVersion("0.0.7.0")]
 
 class App
 {
@@ -1736,7 +1736,7 @@ partial class Canvas : Control
         if (ph != playHot) { playHot = ph; if (a != null) Inv(a); }
         var hp = (hb == 0 && a == null && !pop) ? HitPlat(pt) : null;
         if (hp != hovPlat) { hovPlat = hp; Invalidate(); }
-        Cursor = (hb != 0 || a != null || hp != null || SideHot(pt) || HubHot(pt) || UpdHot(pt) || wg != null || onBin || (setOpen && rSet.Contains(pt)) || (linkOpen && rLinkSend.Contains(pt))) ? Cursors.Hand : Cursors.Default;
+        Cursor = (hb != 0 || a != null || hp != null || SideHot(pt) || HubHot(pt) || UpdHot(pt) || (profOpen && ProfNameRect().Contains(pt)) || wg != null || onBin || (setOpen && rSet.Contains(pt)) || (linkOpen && rLinkSend.Contains(pt))) ? Cursors.Hand : Cursors.Default;
     }
 
     void SetShown(App a)
@@ -1856,6 +1856,7 @@ partial class Canvas : Control
                 else if (!rLinkPop.Contains(e.Location)) CloseLink();
                 return;
             }
+            if (profOpen && hb != 13 && ProfNameRect().Contains(e.Location)) { EditName(); return; }
             if (profOpen && hb != 13) { if (!rProf.Contains(e.Location)) CloseProf(); return; }
             if (hubOpen && hb != 17) { HubClick(e.Location); return; }
             if (palGrp != null)
@@ -3034,7 +3035,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.0.5";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.0.7";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -3814,7 +3815,9 @@ partial class Canvas
         }
         scanOpen = false; cands.Clear();
         scanMsg = added.Count + " jeu(x) ajouté(s)";
-        if (added.Count > 0) { RankAll(); Relayout(); Save(); TriggerFx(added, new Point(VW / 2, VH / 2)); }
+        bool first = scanAuto;
+        scanAuto = false;
+        if (added.Count > 0) { RankAll(); if (first) GoLibrary(); Relayout(); Save(); TriggerFx(added, new Point(VW / 2, VH / 2)); }
         else Invalidate();
     }
 
@@ -4668,7 +4671,7 @@ partial class Canvas
         else
         {
             using (var b = new SolidBrush(Gold)) g.FillEllipse(b, r);
-            string u = Environment.UserName;
+            string u = ProfName();
             Txt(g, string.IsNullOrEmpty(u) ? "?" : u.Substring(0, 1).ToUpperInvariant(), fB, Color.FromArgb(40, 30, 0), r, sfCM);
         }
     }
@@ -5062,9 +5065,9 @@ partial class Canvas
             if (avHot) pen.DashStyle = DashStyle.Dash;
             g.DrawEllipse(pen, ra.X, ra.Y, ra.Width - 1, ra.Height - 1);
         }
-        Txt(g, Environment.UserName, fM, cText, new RectangleF(P.X + 104, P.Y + 20, P.Width - 120, 28), sfLM);
+        Txt(g, ProfName(), fM, cCol(nameHot), new RectangleF(P.X + 104, P.Y + 20, P.Width - 120, 28), sfLM);
         Txt(g, "bêta v" + Ver, fS, cSub, new RectangleF(P.X + 104, P.Y + 48, P.Width - 120, 16), sfLM);
-        Txt(g, "Glisse une image sur la photo pour la changer", fS, cSub, new RectangleF(P.X + 104, P.Y + 64, P.Width - 120, 30), sfLW);
+        Txt(g, "Clique sur le nom pour le changer, glisse une image sur la photo.", fS, cSub, new RectangleF(P.X + 104, P.Y + 64, P.Width - 120, 30), sfLW);
 
         string[] lab = { "Heures jouées", "Moyenne par jour", "Jeux", "Favoris", "RAM moyenne", "CPU moyen", "GPU moyen", "Sessions mesurées" };
         bool has = pSess > 0;
@@ -5910,11 +5913,11 @@ partial class Canvas
                 else
                 {
                     using (var b = new SolidBrush(Gold)) g.FillEllipse(b, ar);
-                    string u = Environment.UserName;
+                    string u = ProfName();
                     Txt(g, string.IsNullOrEmpty(u) ? "?" : u.Substring(0, 1).ToUpperInvariant(), F(40, true), Color.FromArgb(40, 30, 0), ar, sfCM);
                 }
                 using (var pen = new Pen(Gold, 2f)) g.DrawEllipse(pen, ar.X, ar.Y, ar.Width - 1, ar.Height - 1);
-                Txt(g, Environment.UserName, F(34, true), white, new RectangleF(144, 40, 520, 44), sfLM);
+                Txt(g, ProfName(), F(34, true), white, new RectangleF(144, 40, 520, 44), sfLM);
                 Txt(g, "Mes stats de jeu", F(17, false), grey, new RectangleF(144, 86, 520, 24), sfLM);
                 if (logo != null) g.DrawImage(logo, new Rectangle(W - 80, 38, 40, 40));
                 Txt(g, "PLauncher", F(24, true), Gold, new RectangleF(W - 300, 40, 210, 36), sfRM);
@@ -7066,6 +7069,65 @@ partial class Canvas
         using (var p = RA(rUpdBtn, 5))
         using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
         Txt(g, err != null ? "Réessayer" : "Télécharger et installer", fB, Color.FromArgb(40, 30, 0), rUpdBtn, sfCM);
+    }
+}
+
+// ======================= v0.0.6 : editable profile name =======================
+partial class Canvas
+{
+    static readonly string namePath = Path.Combine(dir, "name.txt");
+    string nick;
+    bool nameLoaded, nameHot;
+
+    // display name: the custom one if set, else the Windows user name
+    string ProfName()
+    {
+        if (!nameLoaded)
+        {
+            nameLoaded = true;
+            try
+            {
+                if (File.Exists(namePath))
+                {
+                    string l = File.ReadAllText(namePath).Trim();
+                    int i = l.IndexOf('|');
+                    if (i > 0 && string.Equals(l.Substring(0, i), Environment.UserName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string n = l.Substring(i + 1).Trim();
+                        if (n.Length > 0) nick = n;
+                    }
+                }
+            }
+            catch { }
+        }
+        return string.IsNullOrEmpty(nick) ? Environment.UserName : nick;
+    }
+
+    Color cCol(bool hot) { return hot ? Gold : cText; }
+
+    Rectangle ProfNameRect()
+    {
+        if (!profOpen || rProf.IsEmpty) return Rectangle.Empty;
+        return new Rectangle(rProf.X + 104, rProf.Y + 20, rProf.Width - 120, 28);
+    }
+
+    void EditName()
+    {
+        EditText(ProfNameRect(), ProfName(), false, v =>
+        {
+            v = (v ?? "").Replace('|', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (v.Length > 24) v = v.Substring(0, 24).Trim();
+            nick = v.Length == 0 || v == Environment.UserName ? null : v;
+            nameLoaded = true;
+            try
+            {
+                Directory.CreateDirectory(dir);
+                if (nick == null) { if (File.Exists(namePath)) File.Delete(namePath); }
+                else File.WriteAllText(namePath, Environment.UserName + "|" + nick);
+            }
+            catch { }
+            Invalidate();
+        });
     }
 }
 
