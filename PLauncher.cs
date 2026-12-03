@@ -4482,6 +4482,7 @@ partial class Canvas
         LayoutProf();
         LayoutHub();
         LayoutChat();
+        PollCtl();
         Invalidate();
     }
 
@@ -8753,14 +8754,14 @@ partial class Canvas
             if (p.Length > 1 && long.TryParse(p[1], out l)) statLast = l;
             if (p.Length > 2 && int.TryParse(p[2], out v)) inpKb = Math.Max(0, Math.Min(4, v));
             if (p.Length > 3 && int.TryParse(p[3], out v)) inpMs = Math.Max(0, Math.Min(1, v));
-            if (p.Length > 4 && int.TryParse(p[4], out v)) inpPad = Math.Max(0, Math.Min(5, v));
+            if (p.Length > 4 && int.TryParse(p[4], out v)) inpPad = Math.Max(0, Math.Min(6, v));
             if (p.Length > 5) inpShowKb = p[5] != "0";
             if (p.Length > 6) inpShowMs = p[6] != "0";
             if (p.Length > 7) inpShowPad = p[7] != "0";
             if (p.Length > 8) ovOn = p[8] == "1";
             if (p.Length > 9) ovAuto = p[9] != "0";
             if (p.Length > 10 && int.TryParse(p[10], out v)) ovCorner = Math.Max(0, Math.Min(3, v));
-            if (p.Length > 11 && int.TryParse(p[11], out v)) ovSize = Math.Max(0, Math.Min(2, v));
+            if (p.Length > 11 && int.TryParse(p[11], out v)) ovSize = Math.Max(0, Math.Min(4, v));
             if (p.Length > 12 && int.TryParse(p[12], out v)) ovAlpha = Math.Max(0, Math.Min(2, v));
         }
         catch { }
@@ -9031,12 +9032,17 @@ partial class Canvas
     void PollCtl()
     {
         if (inpTimer == null) return;
-        bool need = (ov != null && !ov.IsDisposed && ov.Visible) || tab == 3;
+        bool need = (ov != null && !ov.IsDisposed && ov.Visible);
+        if (!need && tab == 3 && Visible)
+        {
+            var fm = FindForm();
+            need = fm != null && fm.WindowState != FormWindowState.Minimized;
+        }
         if (need && !inpTimer.Enabled) inpTimer.Start();
         else if (!need && inpTimer.Enabled) inpTimer.Stop();
     }
 
-    float OvUnit() { return ovSize == 0 ? 10f : (ovSize == 1 ? 14f : 19f); }
+    float OvUnit() { float[] s = { 10f, 14f, 19f, 26f, 34f }; return s[Math.Max(0, Math.Min(4, ovSize))] * ds; }
 
     void ApplyOverlay()
     {
@@ -9056,6 +9062,7 @@ partial class Canvas
 
     void InpTick(object o, EventArgs e)
     {
+        if (!(ov != null && !ov.IsDisposed && ov.Visible) && !(tab == 3 && Visible)) { inpTimer.Stop(); return; }
         int sig = 17;
         if (inpShowKb || inpShowMs)
         {
@@ -9288,15 +9295,24 @@ partial class Canvas
     void DrawMouse(Graphics g, float ox, float oy, float u)
     {
         bool l = kd[1], r = kd[2], m = kd[4], b4 = kd[5], b5 = kd[6];
-        using (var p = RRF(ox, oy, 4f * u, 6f * u, 1.9f * u)) { g.FillPath(bBody, p); g.DrawPath(pKeyEdge, p); }
-        float gp = u * 0.08f;
-        using (var p = RRF(ox + gp, oy + gp, 2f * u - gp * 1.5f, 2.5f * u, 0.9f * u)) { g.FillPath(l ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
-        using (var p = RRF(ox + 2f * u + gp * 0.5f, oy + gp, 2f * u - gp * 1.5f, 2.5f * u, 0.9f * u)) { g.FillPath(r ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
-        using (var p = RRF(ox + 1.72f * u, oy + 0.5f * u, 0.56f * u, 1.3f * u, 0.28f * u)) { g.FillPath(m ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+        float W = 3.4f * u, H = 5.6f * u, split = 2.3f * u, mx = ox + 0.3f * u;
+        using (var body = RRF(mx, oy, W, H, 1.5f * u))
+        {
+            g.FillPath(bBody, body);
+            var st = g.Save();
+            g.SetClip(body, CombineMode.Intersect);
+            if (l) g.FillRectangle(bKeyOn, mx, oy, W / 2f, split);
+            if (r) g.FillRectangle(bKeyOn, mx + W / 2f, oy, W / 2f, split);
+            g.Restore(st);
+            g.DrawPath(pKeyEdge, body);
+        }
+        g.DrawLine(pKeyEdge, mx + W / 2f, oy, mx + W / 2f, oy + split);
+        g.DrawLine(pKeyEdge, mx, oy + split, mx + W, oy + split);
+        using (var p = RRF(mx + W / 2f - 0.22f * u, oy + 0.45f * u, 0.44f * u, 1.0f * u, 0.2f * u)) { g.FillPath(m ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
         if (inpMs == 1)
         {
-            using (var p = RRF(ox - 0.1f * u, oy + 2.0f * u, 0.55f * u, 0.8f * u, 0.2f * u)) { g.FillPath(b5 ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
-            using (var p = RRF(ox - 0.1f * u, oy + 3.0f * u, 0.55f * u, 0.8f * u, 0.2f * u)) { g.FillPath(b4 ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+            using (var p = RRF(mx + 0.06f * u, oy + 2.75f * u, 0.4f * u, 0.7f * u, 0.15f * u)) { g.FillPath(b5 ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
+            using (var p = RRF(mx + 0.06f * u, oy + 3.6f * u, 0.4f * u, 0.7f * u, 0.15f * u)) { g.FillPath(b4 ? bKeyOn : bKeyOff, p); g.DrawPath(pKeyEdge, p); }
         }
     }
 
@@ -9388,7 +9404,7 @@ partial class Canvas
             InpBox(g, ox + 1.2f * u, oy, 1.4f * u, 0.5f * u, 0.18f * u, pLT > 30, null, u);
             InpBox(g, ox + 5.4f * u, oy, 1.4f * u, 0.5f * u, 0.18f * u, pRT > 30, null, u);
         }
-        InpBox(g, ox + 0.9f * u, oy + 0.56f * u, 2.0f * u, 0.42f * u, 0.16f * u, (pBtn & 0x100) != 0, null, u);
+        if (k != 6) InpBox(g, ox + 0.9f * u, oy + 0.56f * u, 2.0f * u, 0.42f * u, 0.16f * u, (pBtn & 0x100) != 0, null, u);
         InpBox(g, ox + 5.1f * u, oy + 0.56f * u, 2.0f * u, 0.42f * u, 0.16f * u, (pBtn & 0x200) != 0, null, u);
         if (retro)
         {
@@ -9414,6 +9430,24 @@ partial class Canvas
                 PadPill(g, ox, oy, u, 3.45f, 1.5f, 0.6f, (pBtn & 0x20) != 0);
                 PadPill(g, ox, oy, u, 4.55f, 1.5f, 0.6f, (pBtn & 0x10) != 0);
             }
+            return;
+        }
+        if (k == 6)
+        {
+            PadStick(g, ox, oy, u, 2.0f, 2.0f, pLX, pLY, (pBtn & 0x40) != 0);
+            PadDpad(g, ox, oy, u, 3.1f, 3.75f);
+            PadStick(g, ox, oy, u, 5.4f, 3.85f, pRX, pRY, (pBtn & 0x80) != 0);
+            bool[] on6 = { (pBtn & 0x1000) != 0, (pBtn & 0x2000) != 0, (pBtn & 0x4000) != 0, (pBtn & 0x8000) != 0 };
+            float[] fx = { 6.0f, 5.2f, 6.9f, 6.0f }, fy = { 2.25f, 2.65f, 2.2f, 1.45f }, fr = { 0.58f, 0.3f, 0.3f, 0.3f };
+            string[] fl = { "A", "B", "X", "Y" };
+            for (int i = 0; i < 4; i++)
+            {
+                PadCirc(g, ox + fx[i] * u, oy + fy[i] * u, fr[i] * u, on6[i]);
+                if (u >= 12f)
+                    g.DrawString(fl[i], KeyFont(u * (i == 0 ? 0.42f : 0.3f)), on6[i] ? bTxtOn : bTxtOff,
+                        new RectangleF(ox + (fx[i] - fr[i]) * u, oy + (fy[i] - fr[i]) * u, fr[i] * 2 * u, fr[i] * 2 * u), sfCM);
+            }
+            PadCirc(g, ox + 4.0f * u, oy + 1.7f * u, 0.22f * u, (pBtn & 0x10) != 0);
             return;
         }
         PadStick(g, ox, oy, u, 1.9f, 1.95f, pLX, pLY, (pBtn & 0x40) != 0);
@@ -9528,15 +9562,15 @@ partial class Canvas
         InpChips(g, ref y, x0, maxX, "Clavier", new[] { "60 %", "65 %", "Portable", "Sans pavé", "100 %" },
             new[] { 100, 101, 102, 103, 104 }, Sel(5, inpKb));
         InpChips(g, ref y, x0, maxX, "Souris", new[] { "Simple", "Boutons latéraux" }, new[] { 110, 111 }, Sel(2, inpMs));
-        InpChips(g, ref y, x0, maxX, "Manette", new[] { "Décalée", "Décalée + palettes", "Symétrique", "Symétrique + tactile", "Hybride", "Rétro filaire" },
-            new[] { 120, 121, 122, 123, 124, 125 }, Sel(6, inpPad));
+        InpChips(g, ref y, x0, maxX, "Manette", new[] { "Décalée", "Décalée + palettes", "Symétrique", "Symétrique + tactile", "Hybride", "Rétro filaire", "Compacte (stick C)" },
+            new[] { 120, 121, 122, 123, 124, 125, 126 }, Sel(7, inpPad));
         InpChips(g, ref y, x0, maxX, "Afficher", new[] { "Clavier", "Souris", "Manette" }, new[] { 130, 131, 132 },
             new[] { inpShowKb, inpShowMs, inpShowPad });
         InpChips(g, ref y, x0, maxX, "Overlay", new[] { "Activé", "Seulement pendant un jeu" }, new[] { 140, 141 },
             new[] { ovOn, ovAuto });
         InpChips(g, ref y, x0, maxX, "Position", new[] { "Haut gauche", "Haut droite", "Bas gauche", "Bas droite" },
             new[] { 150, 151, 152, 153 }, Sel(4, ovCorner));
-        InpChips(g, ref y, x0, maxX, "Taille", new[] { "Petit", "Moyen", "Grand" }, new[] { 160, 161, 162 }, Sel(3, ovSize));
+        InpChips(g, ref y, x0, maxX, "Taille", new[] { "Petit", "Moyen", "Grand", "Très grand", "Énorme" }, new[] { 160, 161, 162, 163, 164 }, Sel(5, ovSize));
         InpChips(g, ref y, x0, maxX, "Opacité", new[] { "60 %", "80 %", "95 %" }, new[] { 170, 171, 172 }, Sel(3, ovAlpha));
 
         int contentH = y - yStart + 36;
