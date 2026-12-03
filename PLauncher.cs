@@ -1,0 +1,7161 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("PLauncher")]
+[assembly: AssemblyProduct("PLauncher")]
+[assembly: AssemblyVersion("0.0.5.0")]
+[assembly: AssemblyFileVersion("0.0.5.0")]
+
+class App
+{
+    public string Exe, Png, Title, Sub;
+    public int Launches, Rank, Runs;
+    public long LastRun, PlaySec, Added, Size, FirstRun;
+    public DateTime Mod;
+    public bool Loaded, Custom, Anim, Drop;
+    public Image Img;
+    public Rectangle Rect;
+    public int Group;
+    public bool FxNew, Sel, Lift, Fav;
+    public string Plat;
+    public long BinAt;
+    public Color FxCol;
+    public float Scale = 1f, Target = 1f, Angle, Shake, Phase, Glow, FxS, FxA, FxGlow;
+    public string Label { get { return Title ?? Path.GetFileNameWithoutExtension(Exe); } }
+}
+
+class Grp
+{
+    public int Id, Col, Count;                 // Col = ARGB, 0 = theme default
+    public Rectangle Brush, Bounds;
+    public List<GraphicsPath> Paths = new List<GraphicsPath>();
+}
+
+class Prt
+{
+    public float X, Y, VX, VY, R, VR;
+    public int S, Life;
+    public Color C;
+}
+
+class Fly
+{
+    public Image Img;
+    public bool Custom;
+    public PointF From;
+    public int Delay, Start;
+    public Color Tile;
+}
+
+partial class Canvas : Control
+{
+    const int M = 12, Pad = 16, CW = 96, CH = 120, IB = 84, BR = 14, LW = 58, BtnH = 34, BW = 84, BHt = 100;
+    const float Hov = 1.12f;
+    const int HoldMs = 400;                    // long-press duration (ms) before an icon / bubble can be moved
+    const int BinMs = 3600000;                 // items stay one hour in the bin
+    static readonly int[] PalC = { 0, Ar(26, 42, 86), Ar(20, 58, 112), Ar(14, 78, 120), Ar(212, 175, 55),
+                                   Ar(122, 94, 26), Ar(48, 62, 118), Ar(32, 32, 42), Ar(72, 84, 108),
+                                   Ar(16, 66, 66), Ar(96, 34, 44), Ar(232, 234, 242) };
+    static readonly Color Gold = Color.FromArgb(222, 182, 72);
+    static readonly string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PLauncher");
+    static readonly string db = Path.Combine(dir, "apps.txt");
+    static readonly StringFormat sfLM = Sf(StringAlignment.Near, StringAlignment.Center, true);
+    static readonly StringFormat sfCM = Sf(StringAlignment.Center, StringAlignment.Center, true);
+    static readonly StringFormat sfCW = Sf(StringAlignment.Center, StringAlignment.Near, false);
+    static readonly StringFormat sfLW = Sf(StringAlignment.Near, StringAlignment.Near, false);
+    static readonly StringFormat sfRM = Sf(StringAlignment.Far, StringAlignment.Center, true);
+    static FontFamily fam;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+
+    List<App> apps = new List<App>();
+    bool dark = true, info, showLabels, showTitle, showLogo, scroll, spinning;
+    float swDark, swInfo, numT = 1f, spinAng, spinSpd;
+    App hov, shown, chosen, lastPick, dropApp, prevGlow, winner;
+    int btnHover, sy, maxSy, cols = 1, icols = 1, infoH, step, nextTick, pulseStart;
+    List<App> seq = new List<App>();
+    Rectangle rMenu, rDark, rInfo, rRoul, rPanel, rView;
+    List<Grp> groups = new List<Grp>();
+    List<Prt> parts = new List<Prt>();
+    int nextGid = 1, pressStart, fxLevel, fxStart;
+    float fxDur;
+    bool fxBurst2;
+    App pressApp, dragApp;
+    Point pressPt, mouse;
+    Grp dragGrp, palGrp;
+    Rectangle rPal, lastDrag;
+    Rectangle[] swatch = new Rectangle[12];
+    List<App> bin = new List<App>();
+    List<App> binVis = new List<App>();
+    List<Rectangle> binRects = new List<Rectangle>();
+    List<Fly> flies = new List<Fly>();
+    Rectangle rDel, rBin;
+    bool del = true, binOpen, binDrag, binHot, mini;
+    float swDel, trashLid, trashWob, trashOver, trashPeak;
+    int trackW = 40, trashStart, trashN, trashDur;
+    App binPress;
+    Point binPt;
+    Timer expTimer, barTimer;
+    bool shrink, wheelTrans, showBar = true, setOpen, sliderDrag;
+    int animLv = 3, pressGrpStart, warnStart, swPad = 10;
+    Rectangle rGear, rSet, rSegA, rSegB, rSwBar, rSwWheel, rSlider, rBinPop;
+    Grp dragBub, pressGrp, lastSwap, hovWheel;
+    Point grabOff;
+    List<App> dragList = new List<App>();
+    Timer timer;
+    TextBox editBox;
+    Image logo;
+    Font fT, fB, fN, fS;
+    Color cBack, cBar, cBub, cTile, cText, cSub, tint;
+    int shA;
+    Random rnd = new Random();
+    float ds = 1f;
+    App playApp;
+    bool playHot, linkOpen, linkErr, linkSendHot;
+    Rectangle rLink, rLinkPop, rLinkSend, rLinkField;
+    TextBox linkBox;
+    string updMsg;
+    bool updErr, updBusy, updHot;
+    Rectangle rUpd;
+    Color cBorder;
+
+    public Canvas(Icon ic)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        AllowDrop = true;
+        groups.Add(new Grp());
+        try { fam = new FontFamily("Segoe UI"); } catch { fam = FontFamily.GenericSansSerif; }
+        try { using (var gd = Graphics.FromHwnd(IntPtr.Zero)) ds = Math.Max(1f, gd.DpiX / 96f); } catch { ds = 1f; }
+        fT = new Font(fam, 15f, FontStyle.Bold, GraphicsUnit.Pixel);
+        fB = new Font(fam, 12f, FontStyle.Bold, GraphicsUnit.Pixel);
+        fN = new Font(fam, 12f, FontStyle.Regular, GraphicsUnit.Pixel);
+        fS = new Font(fam, 10.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+        if (ic != null) logo = ic.ToBitmap();
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string ico0 = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "PLauncher.ico");
+            if (File.Exists(ico0)) File.Copy(ico0, Path.Combine(dir, "PLauncher.ico"), true);
+        }
+        catch { }
+        LoadDb();
+        ApplyTheme();
+        timer = new Timer();
+        timer.Interval = 16;
+        timer.Tick += Tick;
+        expTimer = new Timer();
+        expTimer.Tick += ExpTick;
+        barTimer = new Timer();
+        barTimer.Interval = 20000;
+        barTimer.Tick += (s, e) => { if (TrashOn() && showBar) Invalidate(Rectangle.Inflate(rBin, 8, 14)); };
+        ScheduleExpiry();
+        InitExtras();
+        InitV4();
+        InitV5();
+    }
+
+    // ================= helpers =================
+    static StringFormat Sf(StringAlignment h, StringAlignment v, bool nowrap)
+    {
+        var f = new StringFormat();
+        f.Alignment = h; f.LineAlignment = v;
+        f.Trimming = StringTrimming.EllipsisCharacter;
+        if (nowrap) f.FormatFlags = StringFormatFlags.NoWrap;
+        return f;
+    }
+
+    static GraphicsPath RR(Rectangle r, int rad, bool tl, bool tr, bool br, bool bl)
+    {
+        if (rad > 5) rad = 5;
+        int d = rad * 2;
+        var p = new GraphicsPath();
+        if (tl) p.AddArc(r.X, r.Y, d, d, 180, 90); else p.AddLine(r.X, r.Y, r.X, r.Y);
+        if (tr) p.AddArc(r.Right - d, r.Y, d, d, 270, 90); else p.AddLine(r.Right, r.Y, r.Right, r.Y);
+        if (br) p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); else p.AddLine(r.Right, r.Bottom, r.Right, r.Bottom);
+        if (bl) p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); else p.AddLine(r.X, r.Bottom, r.X, r.Bottom);
+        p.CloseFigure();
+        return p;
+    }
+
+    static GraphicsPath RA(Rectangle r, int rad) { return RR(r, rad, true, true, true, true); }
+
+    static Color Mix(Color a, Color b, float t)
+    {
+        t = Math.Max(0f, Math.Min(1f, t));
+        return Color.FromArgb(a.A + (int)((b.A - a.A) * t), a.R + (int)((b.R - a.R) * t),
+                              a.G + (int)((b.G - a.G) * t), a.B + (int)((b.B - a.B) * t));
+    }
+
+    static int Ar(int r, int g, int b) { return Color.FromArgb(r, g, b).ToArgb(); }
+
+    static double Lum(Color c) { return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B; }
+
+    // golden shimmer (kept under the old name): no more rainbow
+    static Color Hsv(float h)
+    {
+        float t = (float)(Math.Sin(h * Math.PI / 180.0) * 0.5 + 0.5);
+        return Mix(Color.FromArgb(206, 150, 36), Color.FromArgb(255, 228, 140), t);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern uint PrivateExtractIcons(string file, int idx, int cx, int cy, IntPtr[] hIcons, int[] ids, uint n, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern bool DestroyIcon(IntPtr h);
+
+    // sharp 128 px icon straight from the exe / ico / dll (not the blurry 32 px one)
+    static Bitmap ExtractIcon(string file, int idx)
+    {
+        try
+        {
+            var h = new IntPtr[1];
+            var id = new int[1];
+            uint n = PrivateExtractIcons(file, idx, 128, 128, h, id, 1, 0);
+            if (n == 0 || n == 0xFFFFFFFF || h[0] == IntPtr.Zero) return null;
+            try { using (var ic = Icon.FromHandle(h[0])) return ic.ToBitmap(); }
+            finally { DestroyIcon(h[0]); }
+        }
+        catch { return null; }
+    }
+
+    static Bitmap SplitExtract(string loc)
+    {
+        loc = Environment.ExpandEnvironmentVariables(loc.Trim().Trim('"'));
+        int idx = 0;
+        int c = loc.LastIndexOf(',');
+        if (c > 1)
+        {
+            int v;
+            if (int.TryParse(loc.Substring(c + 1).Trim(), out v)) { idx = v; loc = loc.Substring(0, c); }
+        }
+        return File.Exists(loc) ? ExtractIcon(loc, idx) : null;
+    }
+
+    static string ResolveLnk(string lnk, out string iconLoc)
+    {
+        iconLoc = null;
+        try
+        {
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            if (t == null) return null;
+            object sh = Activator.CreateInstance(t);
+            object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+            iconLoc = (string)sc.GetType().InvokeMember("IconLocation", BindingFlags.GetProperty, null, sc, null);
+            string tp = (string)sc.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null);
+            return string.IsNullOrEmpty(tp) ? null : tp;
+        }
+        catch { return null; }
+    }
+
+    static Bitmap BigIcon(string path)
+    {
+        Bitmap b = null;
+        try
+        {
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext == ".lnk")
+            {
+                string il;
+                string tg = ResolveLnk(path, out il);
+                if (!string.IsNullOrEmpty(il)) b = SplitExtract(il);
+                if (b == null && tg != null && File.Exists(tg)) b = ExtractIcon(tg, 0);
+            }
+            else if (ext == ".url")
+            {
+                string file = null;
+                int idx = 0;
+                foreach (var l in File.ReadAllLines(path))
+                {
+                    if (l.StartsWith("IconFile=", StringComparison.OrdinalIgnoreCase)) file = l.Substring(9).Trim();
+                    else if (l.StartsWith("IconIndex=", StringComparison.OrdinalIgnoreCase)) int.TryParse(l.Substring(10).Trim(), out idx);
+                }
+                if (file != null) b = SplitExtract(file + "," + idx);
+            }
+            else b = ExtractIcon(path, 0);
+        }
+        catch { }
+        if (b == null)
+        {
+            try { using (var ic = Icon.ExtractAssociatedIcon(path)) b = ic.ToBitmap(); } catch { }
+        }
+        return b;
+    }
+
+    int VW { get { return (int)Math.Ceiling(ClientSize.Width / ds); } }
+    int VH { get { return (int)Math.Ceiling(ClientSize.Height / ds); } }
+
+    Point PC(Point p)
+    {
+        var q = PointToClient(p);
+        return new Point((int)Math.Round(q.X / ds), (int)Math.Round(q.Y / ds));
+    }
+
+    MouseEventArgs Sc(MouseEventArgs e)
+    {
+        return new MouseEventArgs(e.Button, e.Clicks, (int)Math.Round(e.X / ds), (int)Math.Round(e.Y / ds), e.Delta);
+    }
+
+    new void Invalidate(Rectangle r)
+    {
+        base.Invalidate(new Rectangle((int)Math.Floor(r.X * ds) - 2, (int)Math.Floor(r.Y * ds) - 2,
+                                      (int)Math.Ceiling(r.Width * ds) + 5, (int)Math.Ceiling(r.Height * ds) + 5));
+    }
+
+    Rectangle PlayRect(App a) { return new Rectangle(a.Rect.X + 16, a.Rect.Y + 50, 64, 22); }
+
+    Grp Main { get { return G(0); } }
+
+    public static bool IsApp(string f)
+    {
+        var x = Path.GetExtension(f).ToLowerInvariant();
+        return x == ".exe" || x == ".lnk" || x == ".url" || x == ".bat";
+    }
+
+    Grp G(int id)
+    {
+        foreach (var gp in groups) if (gp.Id == id) return gp;
+        return null;
+    }
+
+    Color BubCol(Grp gp) { return gp.Col == 0 ? cBub : Color.FromArgb(gp.Col); }
+
+    Color TileCol(Grp gp)
+    {
+        if (gp.Col == 0) return cTile;
+        var b = Color.FromArgb(gp.Col);
+        return Lum(b) > 140 ? Mix(b, Color.Black, 0.1f) : Mix(b, Color.White, 0.16f);
+    }
+
+    Color TextCol(Grp gp)
+    {
+        if (gp.Col == 0) return cText;
+        return Lum(Color.FromArgb(gp.Col)) > 150 ? Color.FromArgb(26, 28, 38) : Color.FromArgb(242, 243, 248);
+    }
+
+    static int Al(float v) { return (int)Math.Max(0f, Math.Min(255f, v)); }
+
+    static float EaseBack(float t)
+    {
+        float c1 = 1.70158f, c3 = c1 + 1f, u = t - 1f;
+        return 1f + c3 * u * u * u + c1 * u * u;
+    }
+
+    public static bool IsImg(string f)
+    {
+        var x = Path.GetExtension(f).ToLowerInvariant();
+        return x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".bmp" || x == ".ico";
+    }
+
+    static string Dur(long s)
+    {
+        if (s <= 0) return "—";
+        if (s < 60) return "< 1 min";
+        long m = s / 60;
+        if (m < 60) return m + " min";
+        long h = m / 60; m %= 60;
+        return m == 0 ? h + " h" : h + " h " + m.ToString("00");
+    }
+
+    static string Ago(long ticks)
+    {
+        if (ticks == 0) return "Jamais";
+        var d = new DateTime(ticks, DateTimeKind.Utc);
+        var t = DateTime.UtcNow - d;
+        if (t.TotalMinutes < 1) return "À l'instant";
+        if (t.TotalMinutes < 60) return "Il y a " + (int)t.TotalMinutes + " min";
+        if (t.TotalHours < 24) return "Il y a " + (int)t.TotalHours + " h";
+        if (t.TotalDays < 30) return "Il y a " + (int)t.TotalDays + " j";
+        return d.ToLocalTime().ToString("d");
+    }
+
+    static string Sz(long b)
+    {
+        if (b <= 0) return "—";
+        double v = b;
+        if (v < 1048576) return (v / 1024).ToString("0.#") + " Ko";
+        if (v < 1073741824) return (v / 1048576).ToString("0.#") + " Mo";
+        return (v / 1073741824).ToString("0.##") + " Go";
+    }
+
+    void Txt(Graphics g, string s, Font f, Color c, RectangleF r, StringFormat sf)
+    {
+        using (var b = new SolidBrush(c)) g.DrawString(s, f, b, r, sf);
+    }
+
+    // ================= data =================
+    App ParseApp(string[] p)
+    {
+        if (p.Length < 2 || !File.Exists(p[0])) return null;
+        var a = new App();
+        a.Exe = p[0];
+        a.Png = p[1] == "" ? null : p[1];
+        a.Title = (p.Length > 2 && p[2] != "") ? p[2] : null;
+        if (p.Length > 3) int.TryParse(p[3], out a.Launches);
+        if (p.Length > 4) long.TryParse(p[4], out a.LastRun);
+        if (p.Length > 5) long.TryParse(p[5], out a.PlaySec);
+        if (p.Length > 6) long.TryParse(p[6], out a.Added);
+        if (p.Length > 7) int.TryParse(p[7], out a.Group);
+        if (p.Length > 8) long.TryParse(p[8], out a.BinAt);
+        if (p.Length > 11) long.TryParse(p[11], out a.FirstRun);
+        a.Fav = p.Length > 9 && p[9] == "1";
+        a.Plat = p.Length > 10 ? (p[10] == "" ? null : p[10]) : GuessPlat(a.Exe);
+        if (G(a.Group) == null) a.Group = 0;
+        if (a.Added == 0) a.Added = DateTime.UtcNow.Ticks;
+        LoadImg(a);
+        return a;
+    }
+
+    void LoadDb()
+    {
+        var order = new List<int>();
+        bool foreignDb = false;
+        try
+        {
+            if (File.Exists(db))
+                foreach (var l in File.ReadAllLines(db))
+                {
+                    if (l.StartsWith("&"))
+                    {
+                        // profile of another Windows user (copied save): start fresh like a first launch
+                        var pf = l.Substring(1).Split('|');
+                        if (pf.Length > 0 && !string.Equals(pf[0], Environment.UserName, StringComparison.OrdinalIgnoreCase)) { foreignDb = true; break; }
+                        if (pf.Length > 3) long.TryParse(pf[3], out created);
+                        continue;
+                    }
+                    if (l.StartsWith("#"))
+                    {
+                        var h = l.Substring(1).Split('|');
+                        dark = h[0] != "0";
+                        info = false;
+                        int mc;
+                        if (h.Length > 2 && int.TryParse(h[2], out mc)) Main.Col = mc;
+                        continue;
+                    }
+                    if (l.StartsWith("$"))
+                    {
+                        var h = l.Substring(1).Split('|');
+                        shrink = h.Length > 0 && h[0] == "1";
+                        showBar = !(h.Length > 1 && h[1] == "0");
+                        int lv;
+                        if (h.Length > 2 && int.TryParse(h[2], out lv)) animLv = Math.Max(0, Math.Min(5, lv));
+                        wheelTrans = h.Length > 3 && h[3] == "1";
+                        sortPlay = h.Length > 4 && h[4] == "1";
+                        usbWatch = h.Length > 5 && h[5] == "1";
+                        perfOn = !(h.Length > 6 && h[6] == "0");
+                        scanDone = h.Length > 7 && h[7] == "1";
+                        if (h.Length > 8) for (int pi = 0; pi < h[8].Length && pi + 1 < platOn.Length; pi++) platOn[pi + 1] = h[8][pi] != '0';
+                        if (h.Length > 9) padOn = h[9] != "0";
+                        continue;
+                    }
+                    if (l.StartsWith("@"))
+                    {
+                        var h = l.Substring(1).Split('|');
+                        int gid, gcol;
+                        if (h.Length > 1 && int.TryParse(h[0], out gid) && int.TryParse(h[1], out gcol))
+                        {
+                            if (gid == 0) { Main.Col = gcol; order.Add(0); }
+                            else if (G(gid) == null)
+                            {
+                                var ng = new Grp();
+                                ng.Id = gid; ng.Col = gcol;
+                                groups.Add(ng);
+                                order.Add(gid);
+                                if (gid >= nextGid) nextGid = gid + 1;
+                            }
+                        }
+                        continue;
+                    }
+                    if (l.StartsWith("!"))
+                    {
+                        var b = ParseApp(l.Substring(1).Split('|'));
+                        if (b == null) continue;
+                        b.Group = 0;
+                        if (b.BinAt == 0 || DateTime.UtcNow.Ticks - b.BinAt >= BinMs * TimeSpan.TicksPerMillisecond)
+                        {
+                            DeleteIcon(b.Png);
+                            if (b.Img != null) b.Img.Dispose();
+                        }
+                        else bin.Add(b);
+                        continue;
+                    }
+                    var a = ParseApp(l.Split('|'));
+                    if (a != null) apps.Add(a);
+                }
+        }
+        catch { }
+        if (foreignDb)
+        {
+            try { File.Copy(db, db + ".bak", true); } catch { }
+            try { File.Delete(perfFile); } catch { }
+            try { File.Delete(daysFile); File.Delete(metaFile); File.Delete(achFile); } catch { }
+        }
+        if (created == 0) created = DateTime.UtcNow.Ticks;
+        if (!order.Contains(0)) order.Insert(0, 0);
+        var nl = new List<Grp>();
+        foreach (var id in order)
+        {
+            var g0 = G(id);
+            if (g0 != null && !nl.Contains(g0)) nl.Add(g0);
+        }
+        foreach (var g1 in groups) if (!nl.Contains(g1)) nl.Add(g1);
+        groups = nl;
+        swDark = dark ? 1f : 0f;
+        swInfo = info ? 1f : 0f;
+        RankAll();
+    }
+
+    void Save()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("&" + Environment.UserName.Replace('|', ' ') + "|" + Environment.MachineName.Replace('|', ' ') + "|" + Ver + "|" + created);
+            sb.AppendLine("#" + (dark ? "1" : "0") + "|" + (info ? "1" : "0") + "|" + Main.Col);
+            sb.AppendLine("$" + (shrink ? "1" : "0") + "|" + (showBar ? "1" : "0") + "|" + animLv + "|" + (wheelTrans ? "1" : "0") +
+                          "|" + (sortPlay ? "1" : "0") + "|" + (usbWatch ? "1" : "0") + "|" + (perfOn ? "1" : "0") + "|" + (scanDone ? "1" : "0") + "|" + PlatBits() + "|" + (padOn ? "1" : "0"));
+            foreach (var gp in groups) sb.AppendLine("@" + gp.Id + "|" + gp.Col);
+            foreach (var a in apps)
+                sb.AppendLine(a.Exe + "|" + (a.Png ?? "") + "|" + (a.Title ?? "") + "|" +
+                              a.Launches + "|" + a.LastRun + "|" + a.PlaySec + "|" + a.Added + "|" + a.Group + "|0|" +
+                              (a.Fav ? "1" : "0") + "|" + (a.Plat ?? "") + "|" + a.FirstRun);
+            foreach (var a in bin)
+                sb.AppendLine("!" + a.Exe + "|" + (a.Png ?? "") + "|" + (a.Title ?? "") + "|" +
+                              a.Launches + "|" + a.LastRun + "|" + a.PlaySec + "|" + a.Added + "|0|" + a.BinAt + "|" +
+                              (a.Fav ? "1" : "0") + "|" + (a.Plat ?? "") + "|" + a.FirstRun);
+            File.WriteAllText(db, sb.ToString());
+        }
+        catch { }
+    }
+
+    // one-shot timer set on the oldest bin item: no polling
+    void ScheduleExpiry()
+    {
+        expTimer.Stop();
+        if (bin.Count == 0) { barTimer.Stop(); return; }
+        if (!barTimer.Enabled) barTimer.Start();
+        long min = long.MaxValue;
+        foreach (var a in bin) if (a.BinAt < min) min = a.BinAt;
+        long ms = (min + BinMs * TimeSpan.TicksPerMillisecond - DateTime.UtcNow.Ticks) / TimeSpan.TicksPerMillisecond;
+        expTimer.Interval = (int)Math.Max(1000L, Math.Min(ms + 500L, 3700000L));
+        expTimer.Start();
+    }
+
+    void ExpTick(object s, EventArgs e)
+    {
+        expTimer.Stop();
+        PurgeBin();
+        ScheduleExpiry();
+    }
+
+    void PurgeBin()
+    {
+        long now = DateTime.UtcNow.Ticks;
+        bool ch = false;
+        for (int i = bin.Count - 1; i >= 0; i--)
+        {
+            var a = bin[i];
+            if (now - a.BinAt >= BinMs * TimeSpan.TicksPerMillisecond)
+            {
+                DeleteIcon(a.Png);
+                if (a.Img != null) a.Img.Dispose();
+                bin.RemoveAt(i);
+                ch = true;
+            }
+        }
+        if (ch) { Relayout(); Save(); }
+    }
+
+    void LoadImg(App a)
+    {
+        if (a.Img != null) { a.Img.Dispose(); a.Img = null; }
+        a.Custom = false;
+        try
+        {
+            if (a.Png != null && File.Exists(a.Png))
+            {
+                using (var s = File.OpenRead(a.Png))
+                using (var t = new Bitmap(s)) a.Img = new Bitmap(t);
+                a.Custom = true;
+            }
+        }
+        catch { }
+        if (a.Img == null) a.Img = BigIcon(a.Exe);
+        if (a.Img == null)
+        {
+            try { a.Img = SystemIcons.Application.ToBitmap(); } catch { }
+        }
+    }
+
+    // info that never changes while the launcher runs is read once, on first hover
+    void EnsureInfo(App a)
+    {
+        if (a.Loaded) return;
+        a.Loaded = true;
+        try
+        {
+            string src = a.Exe;
+            if (src.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                string il;
+                var tg = ResolveLnk(src, out il);
+                if (tg != null && File.Exists(tg)) src = tg;
+            }
+            var fi = new FileInfo(src);
+            a.Size = fi.Length;
+            a.Mod = fi.LastWriteTime;
+            var v = FileVersionInfo.GetVersionInfo(src);
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(v.CompanyName)) parts.Add(v.CompanyName.Trim());
+            if (!string.IsNullOrEmpty(v.FileVersion)) parts.Add("v" + v.FileVersion.Trim());
+            a.Sub = string.Join("  •  ", parts.ToArray());
+        }
+        catch { }
+    }
+
+    void RankAll()
+    {
+        int old = shown != null ? shown.Rank : 0;
+        var l = new List<App>(apps);
+        l.Sort(delegate(App x, App y)
+        {
+            int c = y.Launches.CompareTo(x.Launches);
+            if (c == 0) c = y.PlaySec.CompareTo(x.PlaySec);
+            if (c == 0) c = y.LastRun.CompareTo(x.LastRun);
+            if (c == 0) c = x.Added.CompareTo(y.Added);
+            return c;
+        });
+        for (int i = 0; i < l.Count; i++) l[i].Rank = i + 1;
+        if (shown != null && shown.Rank != old && info) { numT = 0f; Kick(); }
+    }
+
+    void ApplyTheme()
+    {
+        if (dark)
+        {
+            cBack = Color.FromArgb(16, 16, 16); cBar = Color.FromArgb(24, 24, 24);
+            cBub = Color.FromArgb(30, 30, 30); cTile = Color.FromArgb(46, 46, 46);
+            cText = Color.FromArgb(242, 242, 242); cSub = Color.FromArgb(150, 150, 150);
+            cBorder = Color.FromArgb(48, 48, 48); cField = Color.FromArgb(52, 52, 52);
+            tint = Color.White; shA = 0;
+        }
+        else
+        {
+            cBack = Color.FromArgb(250, 250, 250); cBar = Color.FromArgb(255, 255, 255);
+            cBub = Color.FromArgb(238, 238, 238); cTile = Color.FromArgb(222, 222, 222);
+            cText = Color.FromArgb(20, 20, 20); cSub = Color.FromArgb(110, 110, 110);
+            cBorder = Color.FromArgb(224, 224, 224); cField = Color.FromArgb(236, 236, 236);
+            tint = Color.Black; shA = 6;
+        }
+        if (editBox != null) { editBox.BackColor = cBar; editBox.ForeColor = cText; }
+        if (linkBox != null) { linkBox.BackColor = cTile; linkBox.ForeColor = cText; }
+        if (srchBox != null) { srchBox.BackColor = cField; srchBox.ForeColor = cText; }
+        Invalidate();
+    }
+
+    // ================= layout (responsive) =================
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        Relayout();
+    }
+
+    Rectangle Scr(Rectangle r) { return new Rectangle(r.X, r.Y - sy, r.Width, r.Height); }
+    void Inv(App a) { Invalidate(Rectangle.Inflate(Scr(a.Rect), 14, 14)); }
+
+    void EnsureVisible(App a)
+    {
+        if (!scroll) return;
+        if (a.Rect.Y - sy < rView.Y) sy = a.Rect.Y - rView.Y;
+        else if (a.Rect.Bottom - sy > rView.Bottom) sy = a.Rect.Bottom - rView.Bottom;
+        sy = Math.Max(0, Math.Min(maxSy, sy));
+        Invalidate();
+    }
+
+    // ================= animation (one shared timer, only runs while something moves) =================
+    void Kick() { if (timer != null && !timer.Enabled) timer.Start(); }
+    void Go(App a, float t) { a.Target = t; a.Anim = true; Kick(); }
+
+    void Tick(object s, EventArgs e)
+    {
+        bool any = false;
+        foreach (var a in apps) if (StepApp(a)) any = true;
+        if (StepSw()) any = true;
+        if (StepNum()) any = true;
+        if (StepRoulette()) any = true;
+        if (StepFx()) any = true;
+        if (StepPress()) any = true;
+        if (StepTrash()) any = true;
+        if (StepParts()) any = true;
+        if (!any) timer.Stop();
+    }
+
+    bool StepApp(App a)
+    {
+        if (!a.Anim) return false;
+        a.Scale += (a.Target - a.Scale) * 0.28f;
+        if (a.Shake > 0.02f)
+        {
+            a.Phase += 0.9f;
+            a.Shake *= 0.93f;
+            a.Angle = (float)Math.Sin(a.Phase) * a.Shake * 8f;
+        }
+        else { a.Shake = 0; a.Angle *= 0.6f; }
+        if (Math.Abs(a.Target - a.Scale) < 0.002f && a.Shake == 0 && Math.Abs(a.Angle) < 0.1f)
+        {
+            a.Scale = a.Target; a.Angle = 0; a.Anim = false;
+        }
+        Inv(a);
+        return a.Anim;
+    }
+
+    bool StepSw()
+    {
+        bool m = false;
+        float td = dark ? 1f : 0f, ti = info ? 1f : 0f;
+        if (Math.Abs(td - swDark) > 0.01f) { swDark += (td - swDark) * 0.3f; m = true; } else swDark = td;
+        if (Math.Abs(ti - swInfo) > 0.01f) { swInfo += (ti - swInfo) * 0.3f; m = true; } else swInfo = ti;
+        float tl = del ? 1f : 0f;
+        if (Math.Abs(tl - swDel) > 0.01f) { swDel += (tl - swDel) * 0.3f; m = true; } else swDel = tl;
+        if (m) Invalidate();
+        return m;
+    }
+
+    bool StepNum()
+    {
+        if (numT >= 1f) return false;
+        numT = Math.Min(1f, numT + 0.03f);
+        Invalidate(Rectangle.Inflate(rPanel, 20, 20));
+        return numT < 1f;
+    }
+
+    bool StepRoulette()
+    {
+        bool act = false;
+        int now = Environment.TickCount;
+        if (spinSpd > 0.4f)
+        {
+            spinAng += spinSpd;
+            if (!spinning) spinSpd *= 0.9f;
+            Invalidate(Rectangle.Inflate(rRoul, 8, 8));
+            act = true;
+        }
+        else spinSpd = 0;
+
+        if (spinning && now - nextTick >= 0)
+        {
+            if (prevGlow != null) { prevGlow.Glow = 0; Inv(prevGlow); }
+            step++;
+            var a = seq[step];
+            a.Glow = 0.7f; prevGlow = a; Inv(a);
+            if (step >= seq.Count - 1)
+            {
+                spinning = false; winner = a; chosen = a; lastPick = a; prevGlow = null;
+                pulseStart = now;
+                EnsureVisible(a);
+                SetShown(a);
+                SetSel(a);
+            }
+            else nextTick = now + 40 + step * step + step * 8;
+        }
+        if (spinning) act = true;
+
+        if (winner != null)
+        {
+            int dt = now - pulseStart;
+            if (dt < animLv * 1000) { winner.Glow = 0.65f + 0.35f * (float)Math.Sin(dt / 120.0); act = true; }
+            else { winner.Glow = 0.85f; winner = null; }
+            if (winner != null) Inv(winner); else if (chosen != null) Inv(chosen);
+        }
+        return act;
+    }
+
+    bool StepPress()
+    {
+        bool act = false;
+        if (pressApp != null)
+        {
+            if (tab == 1 && Environment.TickCount - pressStart >= HoldMs) BeginDrag();
+            else { Inv(pressApp); act = true; }
+        }
+        if (pressGrp != null)
+        {
+            if (Environment.TickCount - pressGrpStart >= HoldMs) BeginGroupDrag();
+            else { Invalidate(Rectangle.Inflate(Scr(pressGrp.Bounds), 24, 24)); act = true; }
+        }
+        return act;
+    }
+
+    bool StepFx()
+    {
+        if (fxLevel == 0) return false;
+        float t = (Environment.TickCount - fxStart) / 1000f;
+        if (t >= fxDur)
+        {
+            foreach (var a in apps) { a.FxS = 0; a.FxA = 0; a.FxGlow = 0; a.FxNew = false; }
+            fxLevel = 0;
+            Invalidate();
+            return false;
+        }
+        float k = t / fxDur;
+        float fade = k > 0.8f ? (1f - k) / 0.2f : 1f;
+        for (int i = 0; i < apps.Count; i++)
+        {
+            var a = apps[i];
+            if (fxLevel == 2)
+            {
+                a.FxS = 0.07f * Math.Max(0f, (float)Math.Sin(t * 7 - i * 0.6)) * fade;
+                if (a.FxNew)
+                {
+                    a.FxCol = Color.FromArgb(255, 205, 70);
+                    a.FxGlow = (0.55f + 0.45f * (float)Math.Sin(t * 9)) * fade;
+                }
+            }
+            else
+            {
+                a.FxS = 0.14f * Math.Abs((float)Math.Sin(t * 10 - i * 0.7)) * fade;
+                a.FxA = 9f * (float)Math.Sin(t * 14 + i) * fade;
+                a.FxCol = Hsv(t * 420 + i * 35);
+                a.FxGlow = 0.9f * fade;
+            }
+        }
+        if (fxLevel == 3 && !fxBurst2 && t > 1.2f)
+        {
+            fxBurst2 = true;
+            Burst(new Point(VW / 2, VH / 3), 70, true);
+        }
+        Invalidate();
+        return true;
+    }
+
+    void Burst(Point pt, int count, bool rainbow)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var p = new Prt();
+            double ang = rnd.NextDouble() * Math.PI * 2;
+            float sp = 3f + (float)rnd.NextDouble() * (rainbow ? 12f : 7f);
+            p.X = pt.X; p.Y = pt.Y;
+            p.VX = (float)Math.Cos(ang) * sp;
+            p.VY = (float)Math.Sin(ang) * sp - 4f;
+            p.R = rnd.Next(360);
+            p.VR = (float)(rnd.NextDouble() - 0.5) * 20f;
+            p.S = 3 + rnd.Next(5);
+            p.Life = 220;
+            p.C = rainbow ? Hsv(rnd.Next(360)) : Color.FromArgb(255, 200 + rnd.Next(55), 60 + rnd.Next(60));
+            parts.Add(p);
+        }
+    }
+
+    // 1 new app: the others shake / 2: wave + golden glow / 3+: rainbow, big bounce and confetti for 3 s
+    void TriggerFx(List<App> added, Point pt)
+    {
+        if (animLv == 0) return;
+        foreach (var a in apps) a.FxNew = added.Contains(a);
+        foreach (var x in added) { x.Scale = 0.3f; Go(x, 1f); }
+        int n = added.Count;
+        if (n == 1)
+        {
+            foreach (var a in apps)
+                if (!a.FxNew) { a.Shake = 1f; a.Phase = 0; Go(a, a == hov ? Hov : 1f); }
+            return;
+        }
+        fxLevel = n == 2 ? 2 : 3;
+        fxDur = n == 2 ? animLv * 0.6f : (float)animLv;
+        fxStart = Environment.TickCount;
+        fxBurst2 = false;
+        parts.Clear();
+        Burst(pt, n == 2 ? 28 : 110, n > 2);
+        Kick();
+    }
+
+    bool StepParts()
+    {
+        if (parts.Count == 0) return false;
+        for (int i = parts.Count - 1; i >= 0; i--)
+        {
+            var p = parts[i];
+            p.VY += 0.4f; p.VX *= 0.99f;
+            p.X += p.VX; p.Y += p.VY; p.R += p.VR; p.Life--;
+            if (p.Y > VH + 30 || p.Life <= 0) parts.RemoveAt(i);
+        }
+        Invalidate();
+        return parts.Count > 0;
+    }
+
+    bool StepTrash()
+    {
+        int now = Environment.TickCount;
+        int sel = SelCount();
+        bool warn = del && sel > 0 && animLv > 0 && now - warnStart < animLv * 1000;
+        bool active = trashN > 0 || flies.Count > 0 || binHot || trashLid > 0.02f || trashWob > 0.02f || trashOver > 0.02f || warn;
+        if (!active) return false;
+        float lidT = (flies.Count > 0 || binHot) ? 1f : (del && sel > 0 ? 0.3f : 0f);
+        trashLid += (lidT - trashLid) * 0.25f;
+        if (trashN > 0 && now - trashStart > trashDur) trashN = 0;
+        trashWob *= 0.94f;
+        trashOver += ((trashN > 0 ? trashPeak : 0f) - trashOver) * 0.12f;
+        for (int i = flies.Count - 1; i >= 0; i--)
+        {
+            var f = flies[i];
+            if ((now - f.Start - f.Delay) / 520f >= 1f)
+            {
+                flies.RemoveAt(i);
+                trashWob = Math.Min(2f, trashWob + 0.4f + 0.45f * trashPeak);
+                if (trashPeak > 0.2f) BinBurst(trashPeak);
+            }
+        }
+        if (trashLid < 0.02f && lidT == 0f) trashLid = 0;
+        if (trashWob < 0.02f) trashWob = 0;
+        if (flies.Count > 0) Invalidate(); else Invalidate(Rectangle.Inflate(rBin, 30, 30));
+        return trashN > 0 || flies.Count > 0 || binHot || trashLid > 0.02f || trashWob > 0.02f || trashOver > 0.02f || warn;
+    }
+
+    // paper bits and sparks flying out of an overloaded bin
+    void BinBurst(float over)
+    {
+        int n = 6 + (int)(18 * over);
+        float cx = rBin.X + rBin.Width / 2f, cy = rBin.Y + rBin.Height / 2f;
+        for (int i = 0; i < n; i++)
+        {
+            var p = new Prt();
+            p.X = cx + rnd.Next(-14, 15); p.Y = cy;
+            p.VX = (float)(rnd.NextDouble() - 0.5) * 9f * (0.6f + over);
+            p.VY = -(4f + (float)rnd.NextDouble() * 9f * (0.5f + over));
+            p.R = rnd.Next(360);
+            p.VR = (float)(rnd.NextDouble() - 0.5) * 24f;
+            p.S = 3 + rnd.Next(4);
+            p.Life = 90;
+            int k = rnd.Next(4);
+            p.C = k == 0 ? Color.FromArgb(255, 255, 255) : k == 1 ? Color.FromArgb(200, 205, 215) :
+                  k == 2 ? Color.FromArgb(255, 150, 50) : Color.FromArgb(255, 80, 60);
+            parts.Add(p);
+        }
+    }
+
+    // ================= painting =================
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(cBack);
+        g.ScaleTransform(ds, ds);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        var clip = new Rectangle((int)(e.ClipRectangle.X / ds) - 3, (int)(e.ClipRectangle.Y / ds) - 3,
+                                 (int)(e.ClipRectangle.Width / ds) + 8, (int)(e.ClipRectangle.Height / ds) + 8);
+        DrawBg(g, clip);
+        DrawApps(g, clip);
+        DrawPadRing(g);
+        DrawFilter(g);
+        DrawTagFilter(g);
+        DrawBgBtn(g);
+        DrawSide(g);
+        DrawUpdBanner(g);
+        DrawMenu(g);
+        DrawBinPop(g);
+        DrawSettings(g);
+        DrawLinkPop(g);
+        DrawProf(g);
+        DrawHub(g);
+        DrawPerf(g);
+        DrawFlies(g);
+        if (dragApp != null)
+        {
+            if (dragList.Count > 1)
+                for (int k = 2; k >= 1; k--)
+                    DrawGhost(g, dragApp.Img, dragApp.Custom, cTile, mouse.X + k * 9, mouse.Y + k * 7, 1.05f - k * 0.05f, k * 5);
+            DrawTile(g, dragApp, new Point(mouse.X - CW / 2, mouse.Y - 42));
+            if (dragList.Count > 1)
+            {
+                using (var b = new SolidBrush(Color.FromArgb(240, 190, 60))) g.FillEllipse(b, mouse.X + 24, mouse.Y - 52, 22, 22);
+                Txt(g, dragList.Count.ToString(), fB, Color.FromArgb(40, 30, 0), new RectangleF(mouse.X + 24, mouse.Y - 52, 22, 22), sfCM);
+            }
+            if (!binHot && dragGrp == null && dropApp == null && IsOutside(mouse)) DrawHint(g, "+ Nouvelle bulle", mouse.X, mouse.Y + 62);
+        }
+        DrawBinGhost(g);
+        DrawPal(g);
+        DrawScan(g);
+        DrawParts(g);
+        DrawToast(g);
+    }
+
+    void Sh(Graphics g, GraphicsPath p)
+    {
+        if (shA <= 0) return;
+        using (var b = new SolidBrush(Color.FromArgb(shA / 2, 0, 0, 0)))
+        using (var p1 = new Pen(Color.FromArgb(shA / 4, 0, 0, 0), 12f))
+        using (var p2 = new Pen(Color.FromArgb(shA / 3, 0, 0, 0), 6f))
+        {
+            p1.LineJoin = LineJoin.Round; p2.LineJoin = LineJoin.Round;
+            var st = g.Save();
+            g.TranslateTransform(0, 4);
+            g.DrawPath(p1, p); g.DrawPath(p2, p); g.FillPath(b, p);
+            g.Restore(st);
+        }
+    }
+
+    void DrawGear(Graphics g, float cx, float cy, Color c)
+    {
+        using (var pen = new Pen(c, 3f))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            for (int i = 0; i < 8; i++)
+            {
+                double a = i * Math.PI / 4;
+                float ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
+                g.DrawLine(pen, cx + ca * 7.5f, cy + sa * 7.5f, cx + ca * 10.5f, cy + sa * 10.5f);
+            }
+        }
+        using (var pen = new Pen(c, 3f)) g.DrawEllipse(pen, cx - 6f, cy - 6f, 12f, 12f);
+        using (var b = new SolidBrush(c)) g.FillEllipse(b, cx - 2f, cy - 2f, 4f, 4f);
+    }
+
+    void DrawSw(Graphics g, Rectangle r, int id)
+    {
+        float t = id == 1 ? swDark : (id == 2 ? swInfo : swDel);
+        Color bg = cBar;
+        if (btnHover == id)
+        {
+            using (var p = RA(r, 17))
+            using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+            bg = Mix(cBar, tint, 0.11f);
+        }
+        int cy = r.Y + r.Height / 2;
+        int x = r.X + swPad;
+        Color accent = id == 3 ? Color.FromArgb(226, 74, 74) : Color.FromArgb(56, 170, 108);
+        if (id == 1)
+        {
+            if (t < 0.5f) DrawSun(g, x + 9, cy, Color.FromArgb(240, 170, 20));
+            else DrawMoon(g, x + 9, cy, Color.FromArgb(190, 200, 255), bg);
+        }
+        else if (id == 2)
+        {
+            using (var pen = new Pen(Mix(cSub, accent, t), 1.6f))
+                g.DrawEllipse(pen, x + 1f, cy - 8f, 16f, 16f);
+            Txt(g, "i", fB, Mix(cSub, accent, t), new RectangleF(x + 1, cy - 9, 16, 18), sfCM);
+        }
+        else DrawMiniBin(g, x + 9, cy, Mix(cSub, accent, t));
+        x += 24;
+        if (showLabels)
+        {
+            string s = id == 1 ? (dark ? "Sombre" : "Clair") : (id == 2 ? "Infos" : "Supprimer");
+            Txt(g, s, fN, cText, new RectangleF(x, r.Y, LW, r.Height), sfLM);
+            x += LW + 4;
+        }
+        var tr = new Rectangle(x, cy - 11, trackW, 22);
+        Color off = id == 1 ? Color.FromArgb(246, 190, 60) : Color.FromArgb(128, 132, 148);
+        Color on = id == 1 ? Color.FromArgb(44, 64, 160) : accent;
+        using (var p = RA(tr, 11))
+        using (var b = new SolidBrush(Mix(off, on, t))) g.FillPath(b, p);
+        float kx = tr.X + 3 + (trackW - 22) * t;
+        g.FillEllipse(Brushes.White, kx, tr.Y + 3f, 16f, 16f);
+    }
+
+    void DrawMiniBin(Graphics g, float cx, float cy, Color c)
+    {
+        using (var pen = new Pen(c, 1.7f))
+        {
+            pen.LineJoin = LineJoin.Round; pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            g.DrawLine(pen, cx - 8, cy - 5, cx + 8, cy - 5);
+            g.DrawLine(pen, cx - 2.5f, cy - 8, cx + 2.5f, cy - 8);
+            g.DrawLines(pen, new PointF[] { new PointF(cx - 6, cy - 5), new PointF(cx - 5, cy + 8),
+                                            new PointF(cx + 5, cy + 8), new PointF(cx + 6, cy - 5) });
+        }
+    }
+
+    void DrawSun(Graphics g, float cx, float cy, Color c)
+    {
+        using (var b = new SolidBrush(c)) g.FillEllipse(b, cx - 4.5f, cy - 4.5f, 9f, 9f);
+        using (var pen = new Pen(c, 1.6f))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            for (int i = 0; i < 8; i++)
+            {
+                double a = i * Math.PI / 4;
+                float ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
+                g.DrawLine(pen, cx + ca * 7f, cy + sa * 7f, cx + ca * 9.5f, cy + sa * 9.5f);
+            }
+        }
+    }
+
+    void DrawMoon(Graphics g, float cx, float cy, Color c, Color cut)
+    {
+        using (var b = new SolidBrush(c)) g.FillEllipse(b, cx - 7.5f, cy - 7.5f, 15f, 15f);
+        using (var b = new SolidBrush(cut)) g.FillEllipse(b, cx - 2f, cy - 9f, 13f, 13f);
+    }
+
+    void DrawCyl(Graphics g, float cx, float cy, float r, float ang, Color c, Color hole)
+    {
+        using (var b = new SolidBrush(c)) g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
+        using (var b = new SolidBrush(hole))
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                double a = (ang + i * 60) * Math.PI / 180.0;
+                float hx = cx + (float)Math.Cos(a) * r * 0.58f, hy = cy + (float)Math.Sin(a) * r * 0.58f;
+                g.FillEllipse(b, hx - r * 0.2f, hy - r * 0.2f, r * 0.4f, r * 0.4f);
+            }
+            g.FillEllipse(b, cx - r * 0.18f, cy - r * 0.18f, r * 0.36f, r * 0.36f);
+        }
+    }
+
+    void DrawRoul(Graphics g)
+    {
+        Color bg = cBar;
+        if (btnHover == 4)
+        {
+            using (var p = RA(rRoul, 17))
+            using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+            bg = Mix(cBar, tint, 0.11f);
+        }
+        DrawCyl(g, rRoul.X + rRoul.Width / 2f, rRoul.Y + rRoul.Height / 2f, 12f, spinAng, Color.FromArgb(240, 190, 60), bg);
+    }
+
+    void GlowRing(Graphics g, GraphicsPath p, Color c, float k)
+    {
+        for (int i = 3; i >= 1; i--)
+            using (var pen = new Pen(Color.FromArgb(Al(k * (60 - i * 14)), c), 2 + i * 2f))
+            {
+                pen.LineJoin = LineJoin.Round;
+                g.DrawPath(pen, p);
+            }
+        using (var pen = new Pen(Color.FromArgb(Al(k * 255), c), 2.5f)) g.DrawPath(pen, p);
+    }
+
+    // gold ring whose centre shows the current bubble colour
+    void DrawWheel(Graphics g, Rectangle r, Color center, float alpha)
+    {
+        using (var b = new SolidBrush(Color.FromArgb(Al(alpha * 255), Gold)))
+            g.FillEllipse(b, r.X + 3, r.Y + 3, r.Width - 6, r.Height - 6);
+        using (var b = new SolidBrush(center)) g.FillEllipse(b, r.X + 7, r.Y + 7, r.Width - 14, r.Height - 14);
+    }
+
+    float WheelAlpha(Grp gp)
+    {
+        if (!wheelTrans) return 1f;
+        return (hovWheel == gp || palGrp == gp) ? 1f : 0.28f;
+    }
+
+    void DrawGroup(Graphics g, Grp gp, Rectangle clip, bool lifted)
+    {
+        foreach (var p in gp.Paths) { Sh(g, p); if (lifted) Sh(g, p); }
+        using (var b = new SolidBrush(BubCol(gp)))
+            foreach (var p in gp.Paths) g.FillPath(b, p);
+        if (dragGrp == gp && dropApp == null && !lifted)
+            using (var b = new SolidBrush(Color.FromArgb(46, 255, 205, 70)))
+                foreach (var p in gp.Paths) g.FillPath(b, p);
+        if (pressGrp == gp)
+            using (var b = new SolidBrush(Color.FromArgb(Al((Environment.TickCount - pressGrpStart) / (float)HoldMs * 70f), 255, 205, 70)))
+                foreach (var p in gp.Paths) g.FillPath(b, p);
+        if (gp.Count == 0)
+            Txt(g, Filtering() ? "Aucun résultat" : "Glisse des fichiers ici (exe, raccourcis…)", fN, TextCol(gp),
+                new RectangleF(gp.Bounds.X, gp.Bounds.Y, gp.Bounds.Width, gp.Bounds.Height), sfCM);
+        foreach (var a in apps)
+        {
+            if (a.Group != gp.Id || a.Lift || a.Rect.IsEmpty) continue;
+            if (lifted || Rectangle.Inflate(Scr(a.Rect), 14, 14).IntersectsWith(clip)) DrawTile(g, a, a.Rect.Location);
+        }
+        DrawWheel(g, gp.Brush, BubCol(gp), WheelAlpha(gp));
+    }
+
+    void DrawApps(Graphics g, Rectangle clip)
+    {
+        if (tab == 0) { DrawHome(g, clip); return; }
+        var st = g.Save();
+        if (scroll) g.SetClip(rView, CombineMode.Intersect);
+        g.TranslateTransform(0, -sy);
+        foreach (var gp in groups)
+            if (gp != dragBub && gp.Paths.Count > 0) DrawGroup(g, gp, clip, false);
+        if (dragBub != null)
+        {
+            var st3 = g.Save();
+            g.TranslateTransform(mouse.X - grabOff.X - dragBub.Bounds.X, mouse.Y + sy - grabOff.Y - dragBub.Bounds.Y);
+            DrawGroup(g, dragBub, clip, true);
+            g.Restore(st3);
+        }
+        g.Restore(st);
+    }
+
+    void DrawPal(Graphics g)
+    {
+        if (palGrp == null) return;
+        using (var p = RA(rPal, 16))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+        }
+        for (int i = 0; i < 12; i++)
+        {
+            var r = swatch[i];
+            Color c = PalC[i] == 0 ? cBub : Color.FromArgb(PalC[i]);
+            using (var b = new SolidBrush(c)) g.FillEllipse(b, r);
+            using (var pen = new Pen(Color.FromArgb(90, tint), 1f)) g.DrawEllipse(pen, r);
+            if (PalC[i] == 0)
+                using (var pen = new Pen(cSub, 1.6f)) g.DrawLine(pen, r.X + 6, r.Bottom - 6, r.Right - 6, r.Y + 6);
+            if (PalC[i] == palGrp.Col)
+                using (var pen = new Pen(Color.FromArgb(240, 190, 60), 2.5f)) g.DrawEllipse(pen, Rectangle.Inflate(r, 3, 3));
+        }
+    }
+
+    void DrawParts(Graphics g)
+    {
+        if (parts.Count == 0) return;
+        using (var b = new SolidBrush(Color.White))
+            foreach (var p in parts)
+            {
+                b.Color = p.C;
+                var st = g.Save();
+                g.TranslateTransform(p.X, p.Y);
+                g.RotateTransform(p.R);
+                g.FillRectangle(b, -p.S, -p.S / 2f, p.S * 2f, (float)p.S);
+                g.Restore(st);
+            }
+    }
+
+    void DrawTile(Graphics g, App a, Point org)
+    {
+        var gp = G(a.Group) ?? Main;
+        Color bubC = BubCol(gp), tileC = TileCol(gp), textC = TextCol(gp);
+        Color ht = Lum(bubC) > 150 ? Color.Black : Color.White;
+        var st = g.Save();
+        g.TranslateTransform(org.X, org.Y);
+        float h = Math.Max(0f, Math.Min(1f, (a.Scale - 1f) / (Hov - 1f)));
+        if (h > 0.01f || a.Sel)
+            using (var p = RA(new Rectangle(0, 0, CW - 1, CH - 1), 12))
+            using (var b = new SolidBrush(a.Sel ? Color.FromArgb(30, Gold) : Color.FromArgb(Al(h * 22), ht)))
+                g.FillPath(b, p);
+
+        var r = new Rectangle(16, 10, 64, 64);
+        var st2 = g.Save();
+        g.TranslateTransform(48, 42);
+        g.RotateTransform(a.Angle + a.FxA);
+        float sc = a.Scale + a.FxS;
+        g.ScaleTransform(sc, sc);
+        g.TranslateTransform(-48, -42);
+
+        using (var p = RA(r, 10))
+        {
+            using (var b = new SolidBrush(tileC)) g.FillPath(b, p);
+            DrawImgTile(g, a.Img, r, p);
+            if (a.Glow > 0.01f) GlowRing(g, p, Gold, a.Glow);
+            if (a.FxGlow > 0.01f) GlowRing(g, p, a.FxCol, a.FxGlow);
+            if (a == pressApp && dragApp == null)
+                GlowRing(g, p, Gold, Math.Min(1f, (Environment.TickCount - pressStart) / (float)HoldMs) * 0.9f);
+            if (a.Sel)
+                using (var pen = new Pen(Gold, 2.5f)) g.DrawPath(pen, p);
+            else if (h > 0.01f)
+                using (var pen = new Pen(Color.FromArgb(Al(h * 255), Gold), 1.5f)) g.DrawPath(pen, p);
+            else
+                using (var pen = new Pen(Color.FromArgb(38, ht), 1f)) g.DrawPath(pen, p);
+            if (a.Drop)
+                using (var pen = new Pen(Color.FromArgb(230, 212, 175, 55), 2.5f)) g.DrawPath(pen, p);
+        }
+        if (a.Sel)
+        {
+            float bx = r.X - 5, by = r.Y - 5;
+            using (var b = new SolidBrush(Gold)) g.FillEllipse(b, bx, by, 20, 20);
+            using (var pen = new Pen(Color.FromArgb(14, 20, 40), 2.2f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, new PointF[] { new PointF(bx + 5, by + 10.5f), new PointF(bx + 8.5f, by + 14), new PointF(bx + 15, by + 6.5f) });
+            }
+        }
+        if (!a.Sel && h > 0.2f && dragApp == null)
+            using (var pen = new Pen(Color.FromArgb(200, Gold), 1.6f)) g.DrawEllipse(pen, r.X - 5, r.Y - 5, 19, 19);
+        if (a.Runs > 0)
+        {
+            using (var b = new SolidBrush(Color.FromArgb(60, 200, 110))) g.FillEllipse(b, r.Right - 7, r.Y - 3, 12, 12);
+            using (var pen = new Pen(bubC, 2f)) g.DrawEllipse(pen, r.Right - 7, r.Y - 3, 12, 12);
+        }
+        if (a.Fav) DrawStar(g, r.Right - 9, r.Bottom - 9, 8f, Gold, true);
+        g.Restore(st2);
+
+        if (a == hov && dragApp == null && !a.Lift)
+        {
+            var pr = new Rectangle(16, 50, 64, 22);
+            Color dk = Color.FromArgb(14, 20, 40);
+            using (var p = RA(pr, 10))
+            using (var b = new SolidBrush(playHot ? Color.FromArgb(246, 212, 110) : Gold)) g.FillPath(b, p);
+            using (var b = new SolidBrush(dk))
+                g.FillPolygon(b, new PointF[] { new PointF(pr.X + 11, pr.Y + 6), new PointF(pr.X + 11, pr.Y + 16), new PointF(pr.X + 18, pr.Y + 11) });
+            Txt(g, "JOUER", fB, dk, new RectangleF(pr.X + 16, pr.Y, pr.Width - 16, pr.Height), sfCM);
+        }
+
+        Txt(g, a.Label, fN, textC, new RectangleF(2, 88, CW - 4, 32), sfCW);
+        g.Restore(st);
+    }
+
+    int SelCount()
+    {
+        int c = 0;
+        foreach (var a in apps) if (a.Sel) c++;
+        return c;
+    }
+
+    string Rest(App a)
+    {
+        long ms = (a.BinAt + BinMs * TimeSpan.TicksPerMillisecond - DateTime.UtcNow.Ticks) / TimeSpan.TicksPerMillisecond;
+        int m = (int)Math.Ceiling(ms / 60000.0);
+        return m <= 1 ? "< 1 min" : m + " min";
+    }
+
+    void DrawHint(Graphics g, string text, int cx, int cy)
+    {
+        var sz = g.MeasureString(text, fB);
+        var r = new Rectangle((int)(cx - sz.Width / 2 - 10), cy - 11, (int)sz.Width + 20, 22);
+        using (var p = RA(r, 11))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(235, 240, 190, 60))) g.FillPath(b, p);
+        }
+        Txt(g, text, fB, Color.FromArgb(40, 30, 0), r, sfCM);
+    }
+
+    // full tile (default) or shrunk image
+    void DrawImgTile(Graphics g, Image img, Rectangle r, GraphicsPath p)
+    {
+        if (img == null) return;
+        if (shrink) g.DrawImage(img, Rectangle.Inflate(r, -r.Width / 5, -r.Height / 5));
+        else
+        {
+            var s2 = g.Save();
+            g.SetClip(p, CombineMode.Intersect);
+            g.DrawImage(img, r);
+            g.Restore(s2);
+        }
+    }
+
+    void DrawGhost(Graphics g, Image img, bool custom, Color tile, float cx, float cy, float sc, float ang)
+    {
+        var st = g.Save();
+        g.TranslateTransform(cx, cy);
+        g.RotateTransform(ang);
+        g.ScaleTransform(sc, sc);
+        var r = new Rectangle(-32, -32, 64, 64);
+        using (var p = RA(r, 12))
+        {
+            using (var b = new SolidBrush(tile)) g.FillPath(b, p);
+            DrawImgTile(g, img, r, p);
+        }
+        g.Restore(st);
+    }
+
+    void DrawFlies(Graphics g)
+    {
+        if (flies.Count == 0) return;
+        int now = Environment.TickCount;
+        var tg = new PointF(rBin.X + rBin.Width / 2f, rBin.Y + rBin.Height / 2f);
+        foreach (var f in flies)
+        {
+            float p = Math.Max(0f, Math.Min(1f, (now - f.Start - f.Delay) / 520f));
+            float e = p * p, u = 1f - e;
+            var c = new PointF((f.From.X + tg.X) / 2f, Math.Min(f.From.Y, tg.Y) - 90f);
+            float x = u * u * f.From.X + 2 * u * e * c.X + e * e * tg.X;
+            float y = u * u * f.From.Y + 2 * u * e * c.Y + e * e * tg.Y;
+            DrawGhost(g, f.Img, f.Custom, f.Tile, x, y, 1f - 0.8f * e, 540f * e);
+        }
+    }
+
+    void DrawBinGhost(Graphics g)
+    {
+        if (!binDrag) return;
+        int c = 0, k = 0;
+        foreach (var a in bin) if (a.Sel) c++;
+        foreach (var a in bin)
+        {
+            if (!a.Sel) continue;
+            if (k >= 3) break;
+            DrawGhost(g, a.Img, a.Custom, cTile, mouse.X + k * 8, mouse.Y + k * 6, 1.1f - k * 0.06f, k * 4 - 4);
+            k++;
+        }
+        if (c > 1)
+        {
+            using (var b = new SolidBrush(Color.FromArgb(240, 190, 60))) g.FillEllipse(b, mouse.X + 24, mouse.Y - 44, 22, 22);
+            Txt(g, c.ToString(), fB, Color.FromArgb(40, 30, 0), new RectangleF(mouse.X + 24, mouse.Y - 44, 22, 22), sfCM);
+        }
+    }
+
+    void DrawBin(Graphics g, float cx, float cy, float sc, float lid, float wob, float over)
+    {
+        var st = g.Save();
+        g.TranslateTransform(cx, cy);
+        g.ScaleTransform(sc, sc);
+        g.TranslateTransform(-cx, -cy);
+        g.TranslateTransform(cx, cy + 36);
+        g.RotateTransform(wob);
+        g.TranslateTransform(-cx, -(cy + 36));
+        Color body = Mix(dark ? Color.FromArgb(104, 112, 138) : Color.FromArgb(120, 128, 152), Color.FromArgb(235, 70, 60), over * 0.8f);
+        if (over > 0.05f)
+            for (int i = 3; i >= 1; i--)
+                using (var b = new SolidBrush(Color.FromArgb(Al(over * 26), 255, 90, 70)))
+                    g.FillEllipse(b, cx - 30 - i * 7, cy - 18 - i * 7, 60 + i * 14, 60 + i * 14);
+        using (var path = new GraphicsPath())
+        {
+            path.AddPolygon(new PointF[] { new PointF(cx - 22, cy - 6), new PointF(cx + 22, cy - 6),
+                                           new PointF(cx + 18, cy + 36), new PointF(cx - 18, cy + 36) });
+            using (var b = new SolidBrush(body)) g.FillPath(b, path);
+            using (var pen = new Pen(body, 4f)) { pen.LineJoin = LineJoin.Round; g.DrawPath(pen, path); }
+        }
+        using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), 2f))
+            for (int k = -1; k <= 1; k++) g.DrawLine(pen, cx + k * 9, cy + 2, cx + k * 8, cy + 30);
+        var st2 = g.Save();
+        g.TranslateTransform(cx - 26, cy - 10);
+        g.RotateTransform(-lid * 58f);
+        g.TranslateTransform(-(cx - 26), -(cy - 10));
+        using (var b = new SolidBrush(Mix(body, Color.White, 0.18f)))
+        {
+            using (var p = RA(new Rectangle((int)cx - 26, (int)cy - 16, 52, 8), 4)) g.FillPath(b, p);
+            using (var p = RA(new Rectangle((int)cx - 8, (int)cy - 22, 16, 7), 3)) g.FillPath(b, p);
+        }
+        g.Restore(st2);
+        g.Restore(st);
+    }
+
+    void DrawBinItem(Graphics g, App a, Rectangle r)
+    {
+        var ic = new Rectangle(r.X + 18, r.Y + 4, 48, 48);
+        if (a.Sel)
+            using (var p = RA(Rectangle.Inflate(r, -2, -2), 14))
+            using (var b = new SolidBrush(Color.FromArgb(34, 255, 205, 70))) g.FillPath(b, p);
+        using (var p = RA(ic, 10))
+        {
+            using (var b = new SolidBrush(cTile)) g.FillPath(b, p);
+            DrawImgTile(g, a.Img, ic, p);
+            if (a.Sel)
+                using (var pen = new Pen(Color.FromArgb(240, 200, 70), 2.5f)) g.DrawPath(pen, p);
+        }
+        Txt(g, a.Label, fS, cText, new RectangleF(r.X, r.Y + 56, r.Width, 16), sfCM);
+        Txt(g, Rest(a), fS, cSub, new RectangleF(r.X, r.Y + 72, r.Width, 14), sfCM);
+    }
+
+    bool TrashOn() { return true; }
+
+    // average share of the one hour that is left before the bin items disappear
+    float AvgFrac()
+    {
+        if (bin.Count == 0) return 0f;
+        double sum = 0;
+        long now = DateTime.UtcNow.Ticks, full = BinMs * TimeSpan.TicksPerMillisecond;
+        foreach (var a in bin)
+        {
+            double rem = (a.BinAt + full - now) / (double)full;
+            sum += Math.Max(0.0, Math.Min(1.0, rem));
+        }
+        return (float)(sum / bin.Count);
+    }
+
+    // bin icon in the top bar: warns (pulse) when apps are selected, shows the average countdown under it
+    void DrawTrashBtn(Graphics g)
+    {
+        var r = rBin;
+        if (r.IsEmpty || !TrashOn()) return;
+        if (btnHover == 6 || binHot)
+            using (var p = RA(r, 17))
+            using (var b = new SolidBrush(Color.FromArgb(binHot ? 60 : 28, binHot ? Color.FromArgb(255, 90, 70) : tint)))
+                g.FillPath(b, p);
+        int now = Environment.TickCount;
+        int sel = SelCount();
+        float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f - 1;
+        if (sel > 0)
+        {
+            bool pulsing = animLv > 0 && now - warnStart < animLv * 1000;
+            float wp = pulsing ? 0.55f + 0.45f * (float)Math.Sin(now * 0.012) : 0.7f;
+            for (int i = 3; i >= 1; i--)
+                using (var pen = new Pen(Color.FromArgb(Al(wp * (80 - i * 18)), 255, 110, 60), 1.5f + i * 2f))
+                    g.DrawEllipse(pen, cx - 17 - i, cy - 17 - i, 34 + 2 * i, 34 + 2 * i);
+        }
+        float lid = trashLid + trashOver * 0.25f * (flies.Count > 0 ? (float)Math.Abs(Math.Sin(now * 0.03)) : 0f);
+        float wob = (float)Math.Sin(now * 0.06) * trashWob * (3f + 6f * trashOver);
+        DrawBin(g, cx, cy, 0.46f, lid, wob, Math.Max(trashOver, binHot ? 0.35f : 0f));
+        int cnt = sel > 0 ? sel : bin.Count;
+        if (cnt > 0)
+        {
+            using (var b = new SolidBrush(sel > 0 ? Gold : Color.FromArgb(120, 134, 168)))
+                g.FillEllipse(b, r.Right - 15, r.Y - 1, 15, 15);
+            Txt(g, cnt.ToString(), fS, Color.FromArgb(14, 20, 40), new RectangleF(r.Right - 15, r.Y - 1, 15, 15), sfCM);
+        }
+        if (showBar && bin.Count > 0)
+        {
+            float fr = AvgFrac();
+            var tr = new Rectangle(r.X + 6, rMenu.Y + 46, r.Width - 12, 3);
+            using (var p = RA(tr, 1))
+            using (var b = new SolidBrush(Color.FromArgb(70, tint))) g.FillPath(b, p);
+            int fw = Math.Max(2, (int)(tr.Width * fr));
+            using (var p = RA(new Rectangle(tr.X, tr.Y, fw, tr.Height), 1))
+            using (var b = new SolidBrush(Mix(Color.FromArgb(235, 70, 60), Color.FromArgb(60, 200, 110), fr))) g.FillPath(b, p);
+        }
+    }
+
+    // list of removed apps, opens under the bin icon
+    void DrawBinPop(Graphics g)
+    {
+        if (!binOpen || binDrag || bin.Count == 0 || rBinPop.IsEmpty) return;
+        var P = rBinPop;
+        using (var p = RA(P, 20))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Corbeille", fB, cText, new RectangleF(P.X + 14, P.Y + 8, P.Width - 28, 18), sfLM);
+        Txt(g, "Clique pour sélectionner, glisse sur le launcher pour restaurer. Suppression auto après 1 h.",
+            fS, cSub, new RectangleF(P.X + 14, P.Y + 25, P.Width - 28, 14), sfLM);
+        for (int i = 0; i < binVis.Count; i++) DrawBinItem(g, binVis[i], binRects[i]);
+        if (bin.Count > binVis.Count)
+            Txt(g, "+" + (bin.Count - binVis.Count) + " autres", fS, cSub, new RectangleF(P.X + 14, P.Bottom - 20, P.Width - 28, 14), sfLM);
+    }
+
+    void DrawMiniSw(Graphics g, Rectangle r, bool on)
+    {
+        using (var p = RA(r, 13))
+        using (var b = new SolidBrush(on ? Color.FromArgb(56, 170, 108) : Color.FromArgb(128, 132, 148))) g.FillPath(b, p);
+        g.FillEllipse(Brushes.White, on ? r.Right - 23 : r.X + 3, r.Y + 3, 20, 20);
+    }
+
+    void DrawSettings(Graphics g)
+    {
+        if (!setOpen || rSet.IsEmpty) return;
+        var P = rSet;
+        Color gold = Color.FromArgb(240, 190, 60);
+        using (var p = RA(P, 18))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        var stS = g.Save();
+        g.SetClip(Rectangle.Inflate(P, -2, -2), CombineMode.Intersect);
+        int ix = P.X + 16, iw = P.Width - 32, y0 = P.Y + 16 - setSy;
+        Txt(g, "Taille des icônes", fB, cText, new RectangleF(ix, y0, iw, 20), sfLM);
+        using (var p = RA(new Rectangle(ix, y0 + 22, iw, 30), 15))
+        using (var b = new SolidBrush(Mix(cBar, tint, 0.1f))) g.FillPath(b, p);
+        using (var p = RA(Rectangle.Inflate(shrink ? rSegB : rSegA, -3, -3), 12))
+        using (var b = new SolidBrush(gold)) g.FillPath(b, p);
+        Color dk = Color.FromArgb(40, 30, 0);
+        Txt(g, "Pleine (défaut)", fN, shrink ? cText : dk, rSegA, sfCM);
+        Txt(g, "Rapetissée", fN, shrink ? dk : cText, rSegB, sfCM);
+
+        Txt(g, "Barre de la corbeille", fN, cText, new RectangleF(ix, y0 + 66, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwBar, showBar);
+        Txt(g, "Palette transparente", fN, cText, new RectangleF(ix, y0 + 104, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwWheel, wheelTrans);
+
+        Txt(g, "Durée des animations", fB, cText, new RectangleF(ix, y0 + 142, iw - 50, 20), sfLM);
+        Txt(g, animLv + " s", fB, gold, new RectangleF(P.Right - 16 - 50, y0 + 142, 50, 20), sfRM);
+        int tx0 = rSlider.X, tx1 = rSlider.Right, ty = rSlider.Y + rSlider.Height / 2;
+        int kx = tx0 + (tx1 - tx0) * animLv / 5;
+        using (var pen = new Pen(Mix(cBar, tint, 0.18f), 4f))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            g.DrawLine(pen, tx0, ty, tx1, ty);
+        }
+        using (var pen = new Pen(gold, 4f))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            g.DrawLine(pen, tx0, ty, kx, ty);
+        }
+        for (int i = 0; i <= 5; i++)
+        {
+            int nx = tx0 + (tx1 - tx0) * i / 5;
+            using (var b = new SolidBrush(i <= animLv ? gold : Mix(cBar, tint, 0.3f))) g.FillEllipse(b, nx - 4, ty - 4, 8, 8);
+        }
+        g.FillEllipse(Brushes.White, kx - 9, ty - 9, 18, 18);
+        using (var pen = new Pen(gold, 2f)) g.DrawEllipse(pen, kx - 9, ty - 9, 18, 18);
+        Txt(g, "0 s", fS, cSub, new RectangleF(tx0 - 8, ty + 12, 40, 16), sfLM);
+        Txt(g, "5 s", fS, cSub, new RectangleF(tx1 - 32, ty + 12, 40, 16), sfRM);
+
+        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 790, iw, 20), sfLM);
+        using (var p = RA(rUpd, 12))
+        {
+            using (var b = new SolidBrush(updHot ? Color.FromArgb(40, gold) : Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
+            using (var pen = new Pen(updHot ? gold : Mix(cBar, tint, 0.3f), 1.5f))
+            {
+                pen.DashStyle = DashStyle.Dash;
+                g.DrawPath(pen, p);
+            }
+        }
+        Txt(g, updBusy ? "Compilation en cours…" : "Glisse ici le nouveau PLauncher.cs", fN, cText,
+            new RectangleF(rUpd.X, rUpd.Y + 9, rUpd.Width, 20), sfCM);
+        if (!updBusy)
+            Txt(g, "ou clique pour le choisir", fS, cSub, new RectangleF(rUpd.X, rUpd.Y + 30, rUpd.Width, 16), sfCM);
+        if (updMsg != null)
+            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 876, iw, 16), sfLM);
+        DrawSettingsExtra(g, P, ix, iw, y0, gold, dk);
+        g.Restore(stS);
+    }
+
+    Color RankColor(int rank, int n)
+    {
+        float t = n <= 1 ? 0f : (rank - 1f) / (n - 1f);          // 0 = gold (most launched) ... 1 = deep blue
+        return Mix(Color.FromArgb(255, 196, 36), Color.FromArgb(30, 76, 210), t);
+    }
+
+    void DrawRank(Graphics g, App a, float cx, float cy)
+    {
+        string t = a.Rank.ToString();
+        float em = t.Length <= 2 ? 36f : 26f;
+        Color col = RankColor(a.Rank, apps.Count);
+        float k = numT;
+        float sc = 0.4f + 0.6f * EaseBack(k);
+        float flare = k < 1f ? 1f - 0.45f * k : 0.55f;
+        using (var path = new GraphicsPath())
+        {
+            path.AddString(t, fam, (int)FontStyle.Bold, em, new RectangleF(cx - 60, cy - 36, 120, 72), sfCM);
+            var st = g.Save();
+            g.TranslateTransform(cx, cy);
+            g.ScaleTransform(sc, sc);
+            g.TranslateTransform(-cx, -cy);
+            for (int i = 4; i >= 1; i--)
+                using (var pen = new Pen(Color.FromArgb(Al(flare * (70 - i * 12)), col), i * 3.2f))
+                {
+                    pen.LineJoin = LineJoin.Round;
+                    g.DrawPath(pen, path);
+                }
+            RectangleF bb = path.GetBounds();
+            if (bb.Width < 1f) bb.Width = 1f;
+            if (bb.Height < 1f) bb.Height = 1f;
+            using (var br = new LinearGradientBrush(bb, Mix(col, Color.White, 0.5f), col, 90f))
+                g.FillPath(br, path);
+            if (k < 1f)
+            {
+                g.SetClip(path, CombineMode.Intersect);
+                float bx = bb.X - 16 + (bb.Width + 32) * k;
+                using (var lb = new LinearGradientBrush(new RectangleF(bx - 14, bb.Y, 28, bb.Height), Color.White, Color.White, 0f))
+                {
+                    var cb = new ColorBlend(3);
+                    cb.Colors = new Color[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(210, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) };
+                    cb.Positions = new float[] { 0f, 0.5f, 1f };
+                    lb.InterpolationColors = cb;
+                    g.FillRectangle(lb, bx - 14, bb.Y, 28f, bb.Height);
+                }
+            }
+            g.Restore(st);
+        }
+    }
+
+    // ================= mouse =================
+    int HitBtn(Point p)
+    {
+        if (rTabHome.Contains(p)) return 11;
+        if (rTabLib.Contains(p)) return 12;
+        if (rAvatar.Contains(p)) return 13;
+        if (rBgBtn.Contains(p)) return 14;
+        if (rTagL.Contains(p)) return 15;
+        if (rTagR.Contains(p)) return 16;
+        if (rHub.Contains(p)) return 17;
+        if (rFavF.Contains(p)) return 8;
+        if (rPlatL.Contains(p)) return 9;
+        if (rPlatR.Contains(p)) return 10;
+        if (rDark.Contains(p)) return 1;
+        if (rInfo.Contains(p)) return 2;
+        if (rDel.Contains(p)) return 3;
+        if (rRoul.Contains(p)) return 4;
+        if (rGear.Contains(p)) return 5;
+        if (rLink.Contains(p)) return 7;
+        if (!rBin.IsEmpty && rBin.Contains(p) && TrashOn()) return 6;
+        return 0;
+    }
+
+    App BinItemAt(Point p)
+    {
+        if (!binOpen || binDrag) return null;
+        for (int i = 0; i < binVis.Count; i++) if (binRects[i].Contains(p)) return binVis[i];
+        return null;
+    }
+
+    bool OverPopup(Point p)
+    {
+        return (hubOpen && rHubP.Contains(p)) || (setOpen && rSet.Contains(p)) || (linkOpen && rLinkPop.Contains(p)) || (scanOpen && rScan.Contains(p)) || (profOpen && rProf.Contains(p)) || (palGrp != null && rPal.Contains(p)) || (binOpen && !binDrag && rBinPop.Contains(p));
+    }
+
+    App HitApp(Point p) { return HitApp(p, null); }
+
+    App HitApp(Point p, App skip)
+    {
+        if (scroll && !rView.Contains(p)) return null;
+        var q = new Point(p.X, p.Y + sy);
+        foreach (var a in apps) if (a != skip && !a.Lift && a.Rect.Contains(q)) return a;
+        return null;
+    }
+
+    Grp GroupAt(Point p) { return GroupAt(p, null); }
+
+    Grp GroupAt(Point p, Grp skip)
+    {
+        if (scroll && !rView.Contains(p)) return null;
+        var q = new Point(p.X, p.Y + sy);
+        foreach (var gp in groups)
+        {
+            if (gp == skip) continue;
+            foreach (var path in gp.Paths)
+                if (path.IsVisible(q.X, q.Y)) return gp;
+        }
+        return null;
+    }
+
+    Grp BrushAt(Point p)
+    {
+        if (scroll && !rView.Contains(p)) return null;
+        var q = new Point(p.X, p.Y + sy);
+        foreach (var gp in groups)
+            if (Rectangle.Inflate(gp.Brush, 5, 5).Contains(q)) return gp;
+        return null;
+    }
+
+    void UpdateHover(Point pt)
+    {
+        if (dragApp != null || binDrag || dragBub != null || sliderDrag || scanOpen) return;
+        int hb = HitBtn(pt);
+        bool pop = OverPopup(pt);
+        var wg = (hb == 0 && !pop) ? BrushAt(pt) : null;
+        bool onBin = binOpen && BinItemAt(pt) != null;
+        var a = (hb == 0 && wg == null && !pop) ? HitApp(pt) : null;
+        if (hb != btnHover) { btnHover = hb; Invalidate(Rectangle.Inflate(rMenu, 6, 6)); Invalidate(Rectangle.Inflate(rSearch, 6, 6)); Invalidate(Rectangle.Inflate(rFilter, 6, 6)); Invalidate(Rectangle.Inflate(rBgBtn, 6, 6)); }
+        if (wg != hovWheel) { hovWheel = wg; if (wheelTrans) Invalidate(); }
+        if (a != hov)
+        {
+            if (hov != null) { hov.Shake = 0; Go(hov, 1f); }
+            hov = a;
+            if (a != null) { a.Shake = 1.5f; a.Phase = 0; Go(a, Hov); SetShown(a); }
+        }
+        bool lsh = linkOpen && rLinkSend.Contains(pt);
+        if (lsh != linkSendHot) { linkSendHot = lsh; Invalidate(Rectangle.Inflate(rLinkPop, 6, 6)); }
+        bool ph = a != null && PlayRect(a).Contains(pt.X, pt.Y + sy);
+        if (ph != playHot) { playHot = ph; if (a != null) Inv(a); }
+        var hp = (hb == 0 && a == null && !pop) ? HitPlat(pt) : null;
+        if (hp != hovPlat) { hovPlat = hp; Invalidate(); }
+        Cursor = (hb != 0 || a != null || hp != null || SideHot(pt) || HubHot(pt) || UpdHot(pt) || wg != null || onBin || (setOpen && rSet.Contains(pt)) || (linkOpen && rLinkSend.Contains(pt))) ? Cursors.Hand : Cursors.Default;
+    }
+
+    void SetShown(App a)
+    {
+        if (shown == a) return;
+        shown = a;
+        if (info) { numT = 0f; Kick(); }
+        Invalidate(Rectangle.Inflate(rPanel, 20, 20));
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        e = Sc(e);
+        base.OnMouseMove(e);
+        mouse = e.Location;
+        if (padActive && Math.Abs(e.X - padMouse.X) + Math.Abs(e.Y - padMouse.Y) > 6) { padActive = false; Invalidate(); }
+        if (sliderDrag) { SetLevel(e.X); return; }
+        if (dragBub != null) { UpdateGroupDrag(e.Location); return; }
+        if (dragApp != null || binDrag) { UpdateDrag(e.Location); return; }
+        if (binPress != null)
+        {
+            int bx = e.X - binPt.X, by = e.Y - binPt.Y;
+            if (bx * bx + by * by > 64) BeginBinDrag();
+            return;
+        }
+        if (pressGrp != null)
+        {
+            int gx = e.X - pressPt.X, gy = e.Y - pressPt.Y;
+            if (gx * gx + gy * gy > 100) { pressGrp = null; Invalidate(); }
+        }
+        if (pressApp != null)
+        {
+            int dx = e.X - pressPt.X, dy = e.Y - pressPt.Y;
+            if (dx * dx + dy * dy > 100)
+            {
+                var pa = pressApp;
+                pressApp = null;
+                Go(pa, pa == hov ? Hov : 1f);
+            }
+        }
+        UpdateHover(e.Location);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (dragApp != null || binDrag || dragBub != null) return;
+        if (hov != null) { hov.Shake = 0; Go(hov, 1f); hov = null; }
+        if (btnHover != 0) { btnHover = 0; Invalidate(Rectangle.Inflate(rMenu, 6, 6)); }
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        e = Sc(e);
+        base.OnMouseDown(e);
+        mouse = e.Location;
+        padActive = false;
+        if (e.Button != MouseButtons.Left) return;
+        if (scanOpen) return;
+        if (setOpen)
+        {
+            if (rSet.Contains(e.Location) && Rectangle.Inflate(rSlider, 6, 10).Contains(e.Location)) { sliderDrag = true; SetLevel(e.X); }
+            return;
+        }
+        if (linkOpen) return;
+        if (profOpen) return;
+        if (hubOpen) return;
+        if (palGrp != null) return;
+        if (BrushAt(e.Location) != null) return;
+        var bi = BinItemAt(e.Location);
+        if (bi != null) { binPress = bi; binPt = e.Location; return; }
+        if (binOpen && rBinPop.Contains(e.Location)) return;
+        var a = HitApp(e.Location);
+        if (a != null && a == hov && PlayRect(a).Contains(e.X, e.Y + sy)) { playApp = a; return; }
+        if (a != null)
+        {
+            if (del || e.Y + sy - a.Rect.Y < IB)
+            {
+                Go(a, 0.95f);
+                pressApp = a; pressStart = Environment.TickCount; pressPt = e.Location;
+                Kick();
+            }
+            return;
+        }
+        var gp = GroupAt(e.Location);
+        if (gp != null)
+        {
+            pressGrp = gp; pressGrpStart = Environment.TickCount; pressPt = e.Location;
+            Kick();
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        e = Sc(e);
+        base.OnMouseUp(e);
+        var pa = pressApp;
+        var pl = playApp; playApp = null;
+        var bp = binPress;
+        var pg = pressGrp;
+        pressApp = null; binPress = null; pressGrp = null;
+        if (scanOpen) { if (e.Button == MouseButtons.Left) ScanClick(e.Location); return; }
+        if (sliderDrag) { sliderDrag = false; Save(); return; }
+        if (dragBub != null) { EndGroupDrag(); return; }
+        if (binDrag) { EndBinDrag(e.Location); return; }
+        if (dragApp != null) { EndDrag(e.Location); return; }
+        if (pg != null) Invalidate();
+        if (hov != null) Go(hov, Hov);
+        if (pa != null && pa != hov) Go(pa, 1f);
+        if (e.Button == MouseButtons.Left)
+        {
+            int hb = HitBtn(e.Location);
+            if (setOpen && hb != 5) { HandleSettingsClick(e.Location); return; }
+            if (linkOpen && hb == 0)
+            {
+                if (rLinkSend.Contains(e.Location)) SubmitLink();
+                else if (!rLinkPop.Contains(e.Location)) CloseLink();
+                return;
+            }
+            if (profOpen && hb != 13) { if (!rProf.Contains(e.Location)) CloseProf(); return; }
+            if (hubOpen && hb != 17) { HubClick(e.Location); return; }
+            if (palGrp != null)
+            {
+                for (int i = 0; i < 12; i++)
+                    if (swatch[i].Contains(e.Location)) { palGrp.Col = PalC[i]; Save(); break; }
+                palGrp = null;
+                Invalidate();
+                return;
+            }
+            if (binOpen && hb != 6)
+            {
+                if (bp != null && bp == BinItemAt(e.Location))
+                {
+                    if (e.Clicks < 2) { bp.Sel = !bp.Sel; Invalidate(Rectangle.Inflate(rBinPop, 12, 12)); }
+                    return;
+                }
+                if (!rBinPop.Contains(e.Location)) { binOpen = false; LayoutBinPop(); Invalidate(); }
+                return;
+            }
+            if (hb == 0 && UpdBannerClick(e.Location)) return;
+            if (hb == 0 && rSide.Contains(e.Location)) { DetailClick(e.Location); return; }
+            var bg = BrushAt(e.Location);
+            if (bg != null) { OpenPal(bg); return; }
+            if (hb == 1) { dark = !dark; ApplyTheme(); Kick(); Save(); }
+            else if (hb == 11) SetTab(0);
+            else if (hb == 12) SetTab(1);
+            else if (hb == 13) ToggleProf();
+            else if (hb == 14) BgMenu();
+            else if (hb == 3) ToggleDel();
+            else if (hb == 4) Spin();
+            else if (hb == 5) ToggleSettings();
+            else if (hb == 6) ThrowSel();
+            else if (hb == 7) ToggleLink();
+            else if (hb == 8) { favOnly = !favOnly; Relayout(); }
+            else if (hb == 9) CyclePlat(-1);
+            else if (hb == 10) CyclePlat(1);
+            else if (hb == 15) CycleTag(-1);
+            else if (hb == 16) CycleTag(1);
+            else if (hb == 17) ToggleHub();
+            else if (pl != null && HitApp(e.Location) == pl && PlayRect(pl).Contains(e.X, e.Y + sy)) Launch(pl);
+            else if (pa != null && HitApp(e.Location) == pa)
+            {
+                ShowDetail(pa);
+                ToggleSel(pa);
+            }
+            else if (tab == 0 && HitPlat(e.Location) != null) OpenPlat(HitPlat(e.Location));
+        }
+        else if (e.Button == MouseButtons.Right)
+        {
+            var a = HitApp(e.Location);
+            if (a != null) ShowMenu(a, e.Location);
+        }
+    }
+
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        e = Sc(e);
+        base.OnMouseDoubleClick(e);
+        if (e.Button != MouseButtons.Left) return;
+        if (binOpen)
+        {
+            var bi = BinItemAt(e.Location);
+            if (bi != null)
+            {
+                var one = new List<App>();
+                one.Add(bi);
+                Restore(one, 0, e.Location);
+            }
+            return;
+        }
+        if (OverPopup(e.Location)) return;
+        var a = HitApp(e.Location);
+        if (a == null) return;
+        if (e.Y + sy - a.Rect.Y >= IB) Rename(a);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        e = Sc(e);
+        base.OnMouseWheel(e);
+        if (scanOpen) { if (rScan.Contains(e.Location)) ScanWheel(e.Delta); return; }
+        if (edTb != null) EndEd(true);
+        if (HubWheel(e.Location, e.Delta)) return;
+        if (rSide.Contains(e.Location) && !(setOpen && rSet.Contains(e.Location))) { sideSy = Math.Max(0, Math.Min(sideMax, sideSy - e.Delta / 3)); SideLayout(); Invalidate(rSide); return; }
+        if (setOpen && rSet.Contains(e.Location)) { SetWheel(e.Delta); return; }
+        if (!scroll) return;
+        sy = Math.Max(0, Math.Min(maxSy, sy - e.Delta / 3));
+        Invalidate();
+        UpdateHover(PC(Cursor.Position));
+    }
+
+    // ================= drag & drop =================
+    protected override void OnDragEnter(DragEventArgs e)
+    {
+        e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    protected override void OnDragOver(DragEventArgs e)
+    {
+        e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        var f = e.Data.GetData(DataFormats.FileDrop) as string[];
+        var pt = PC(new Point(e.X, e.Y));
+        bool uh = setOpen && f != null && f.Length > 0 && IsCs(f[0]) && rSet.Contains(pt);
+        if (uh != updHot) { updHot = uh; Invalidate(Rectangle.Inflate(rSet, 6, 6)); }
+        if (uh) { SetDrop(null); return; }
+        bool bgt = f != null && f.Length > 0 && IsImg(f[0]) && rBgBtn.Contains(pt);
+        if (bgt != bgHot) { bgHot = bgt; Invalidate(Rectangle.Inflate(rBgBtn, 8, 8)); }
+        if (bgt) { SetDrop(null); return; }
+        bool avt = f != null && f.Length > 0 && IsImg(f[0]) && (rAvatar.Contains(pt) || (profOpen && rProf.Contains(pt)));
+        if (avt != avHot) { avHot = avt; Invalidate(); }
+        if (avt) { SetDrop(null); return; }
+        if (f != null && f.Length > 0 && IsImg(f[0])) { SetDrop(HitApp(pt)); return; }
+        SetDrop(null);
+        var gg = GroupAt(pt);
+        if (gg != dragGrp) { dragGrp = gg; Invalidate(); }
+    }
+
+    protected override void OnDragLeave(EventArgs e)
+    {
+        if (avHot) { avHot = false; Invalidate(); }
+        if (bgHot) { bgHot = false; Invalidate(); }
+        if (updHot) { updHot = false; Invalidate(); }
+        SetDrop(null);
+        if (dragGrp != null) { dragGrp = null; Invalidate(); }
+    }
+
+    protected override void OnDragDrop(DragEventArgs e)
+    {
+        var target = dropApp;
+        var pt = PC(new Point(e.X, e.Y));
+        var gg = GroupAt(pt);
+        SetDrop(null);
+        dragGrp = null;
+        var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+        if (files == null) return;
+        if (files.Length > 0 && IsPlp(files[0])) { ImportProfile(files[0]); return; }
+        if (updHot || (setOpen && rSet.Contains(pt) && files.Length > 0 && IsCs(files[0])))
+        {
+            updHot = false;
+            Invalidate();
+            if (files.Length > 0 && IsCs(files[0])) StartUpdate(files[0]);
+            return;
+        }
+        if (files.Length > 0 && IsImg(files[0]) && rBgBtn.Contains(pt)) { bgHot = false; SetBg(files[0]); return; }
+        if (files.Length > 0 && IsImg(files[0]) && (rAvatar.Contains(pt) || (profOpen && rProf.Contains(pt)))) { avHot = false; SetAvatar(files[0]); return; }
+        var added = new List<App>();
+        foreach (var f in files)
+        {
+            if (IsApp(f))
+            {
+                bool exists = false;
+                foreach (var a in apps)
+                    if (string.Equals(a.Exe, f, StringComparison.OrdinalIgnoreCase)) exists = true;
+                if (exists) continue;
+                var n = new App();
+                n.Exe = f;
+                n.Added = DateTime.UtcNow.Ticks;
+                n.Group = gg != null ? gg.Id : 0;
+                n.Plat = GuessPlat(f);
+                LoadImg(n);
+                apps.Add(n);
+                added.Add(n);
+            }
+            else if (target != null && IsImg(f)) SetIcon(target, f);
+        }
+        if (added.Count > 0)
+        {
+            RankAll(); Relayout(); Save();
+            TriggerFx(added, pt);
+        }
+        else Invalidate();
+    }
+
+    void SetDrop(App t)
+    {
+        if (dropApp == t) return;
+        if (dropApp != null) { dropApp.Drop = false; Inv(dropApp); }
+        dropApp = t;
+        if (t != null) { t.Drop = true; Inv(t); }
+    }
+
+    // ================= long-press move & bubbles =================
+    void BeginDrag()
+    {
+        dragApp = pressApp;
+        pressApp = null;
+        dragList.Clear();
+        if (del && dragApp.Sel)
+            foreach (var a in apps) if (a.Sel) { dragList.Add(a); a.Lift = true; }
+        dragApp.Lift = true;
+        dragApp.Shake = 0.6f; dragApp.Phase = 0;
+        Go(dragApp, 1.2f);
+        Cursor = Cursors.SizeAll;
+        UpdateDrag(mouse);
+        Invalidate();
+    }
+
+    void UpdateDrag(Point pt)
+    {
+        var t = HitApp(pt, dragApp);
+        var gg = t == null ? GroupAt(pt) : null;
+        SetDrop(t);
+        if (dragGrp != gg) { dragGrp = gg; Invalidate(); }
+        bool hot = dragApp != null && TrashOn() && rBin.Contains(pt);
+        if (hot != binHot) { binHot = hot; Kick(); }
+        var dr = new Rectangle(pt.X - CW, pt.Y - 80, CW * 2, CH + 60);
+        Invalidate(Rectangle.Union(lastDrag.IsEmpty ? dr : lastDrag, dr));
+        lastDrag = dr;
+    }
+
+    bool IsOutside(Point pt)
+    {
+        if (tab != 1 || pt.Y <= rMenu.Bottom || pt.X < 0 || pt.X > VW || pt.Y > VH || rSide.Contains(pt) || rFilter.Contains(pt)) return false;
+        if (scroll && !rView.Contains(pt)) return false;
+        if (OverPopup(pt)) return false;
+        return true;
+    }
+
+    int MakeGroup()
+    {
+        var ng = new Grp();
+        ng.Id = nextGid++;
+        ng.Col = PalC[1 + (ng.Id - 1) % 11];
+        groups.Add(ng);
+        return ng.Id;
+    }
+
+    void NewGroup(List<App> list)
+    {
+        int id = MakeGroup();
+        foreach (var a in list) { a.Group = id; a.Shake = 1f; a.Phase = 0; Go(a, 1f); }
+    }
+
+    void EndDrag(Point pt)
+    {
+        var lead = dragApp;
+        var list = new List<App>();
+        if (dragList.Count > 1) list.AddRange(dragList); else list.Add(lead);
+        var t = HitApp(pt, lead);
+        var gg = t == null ? GroupAt(pt) : null;
+        bool toBin = TrashOn() && rBin.Contains(pt);
+        bool outside = !toBin && t == null && gg == null && IsOutside(pt);
+        foreach (var a in list) a.Lift = false;
+        lead.Lift = false;
+        dragApp = null; dragList.Clear(); binHot = false;
+        SetDrop(null);
+        dragGrp = null;
+        lastDrag = Rectangle.Empty;
+        Cursor = Cursors.Default;
+        hov = null;
+        foreach (var a in list) Go(a, 1f);
+        if (toBin) { Throw(list); return; }
+        bool changed = false;
+        if (list.Count == 1)
+        {
+            var one = list[0];
+            if (t != null)
+            {
+                if (t.Group == one.Group) { apps.Remove(one); apps.Insert(apps.IndexOf(t), one); changed = true; }   // reorder
+                else { one.Group = t.Group; changed = true; }                                                      // join that bubble
+            }
+            else if (gg != null)
+            {
+                if (gg.Id != one.Group) { one.Group = gg.Id; changed = true; }
+            }
+            else if (outside)
+            {
+                var og = G(one.Group);
+                if (!(one.Group != 0 && og != null && og.Count == 1)) { NewGroup(list); changed = true; }       // blank area = new bubble
+            }
+        }
+        else
+        {
+            int target = t != null ? t.Group : (gg != null ? gg.Id : -1);
+            if (target >= 0)
+            {
+                foreach (var a in list) if (a.Group != target) { a.Group = target; changed = true; }
+            }
+            else if (outside) { NewGroup(list); changed = true; }
+        }
+        if (changed) foreach (var a in list) a.Sel = false;
+        if (changed) { Prune(); Relayout(); Save(); }
+        else Invalidate();
+    }
+
+    // ---- moving a whole bubble (long press on its background) ----
+    void BeginGroupDrag()
+    {
+        dragBub = pressGrp;
+        pressGrp = null;
+        grabOff = new Point(pressPt.X - dragBub.Bounds.X, pressPt.Y + sy - dragBub.Bounds.Y);
+        lastSwap = null;
+        Cursor = Cursors.SizeAll;
+        Invalidate();
+    }
+
+    void UpdateGroupDrag(Point pt)
+    {
+        var tg = GroupAt(pt, dragBub);
+        if (tg == null) lastSwap = null;
+        else if (tg != lastSwap)
+        {
+            int di = groups.IndexOf(dragBub), ti = groups.IndexOf(tg);
+            groups.RemoveAt(di);
+            groups.Insert(ti, dragBub);
+            lastSwap = tg;
+            Relayout();
+        }
+        Invalidate();
+    }
+
+    void EndGroupDrag()
+    {
+        dragBub = null;
+        lastSwap = null;
+        Cursor = Cursors.Default;
+        Relayout();
+        Save();
+    }
+
+    // a secondary bubble disappears as soon as it is empty
+    void Prune()
+    {
+        for (int i = groups.Count - 1; i >= 0; i--)
+        {
+            if (groups[i].Id == 0) continue;
+            bool any = false;
+            foreach (var a in apps) if (a.Group == groups[i].Id) { any = true; break; }
+            if (any) continue;
+            if (palGrp == groups[i]) palGrp = null;
+            if (dragGrp == groups[i]) dragGrp = null;
+            foreach (var p in groups[i].Paths) p.Dispose();
+            groups.RemoveAt(i);
+        }
+    }
+
+    // ================= delete mode / bin / settings =================
+    void LayoutBinPop()
+    {
+        binVis.Clear(); binRects.Clear();
+        if (!binOpen || bin.Count == 0 || rBin.IsEmpty) { rBinPop = Rectangle.Empty; return; }
+        int availW = VW - 2 * M;
+        int c2 = Math.Max(1, Math.Min(5, (availW - 28) / BW));
+        int vis = Math.Min(bin.Count, c2 * 3);
+        int r2 = (vis + c2 - 1) / c2;
+        int w = c2 * BW + 28, h = 40 + r2 * BHt + 12 + (bin.Count > vis ? 18 : 0);
+        int x = Math.Max(M, Math.Min(rBin.X, VW - M - w));
+        int y = rMenu.Bottom + 8;
+        rBinPop = new Rectangle(x, y, w, h);
+        for (int i = 0; i < vis; i++)
+        {
+            binVis.Add(bin[i]);
+            binRects.Add(new Rectangle(x + 14 + (i % c2) * BW, y + 40 + (i / c2) * BHt, BW, BHt));
+        }
+    }
+
+    void LayoutSet()
+    {
+        if (!setOpen) { rSet = Rectangle.Empty; return; }
+        const int content = 930;
+        int w = 312;
+        int x = Math.Max(M, Math.Min(rGear.Right - w, VW - M - w));
+        int y = rMenu.Bottom + 8;
+        int h = Math.Max(160, Math.Min(content, VH - y - M));
+        setMax = Math.Max(0, content - h);
+        setSy = Math.Max(0, Math.Min(setMax, setSy));
+        rSet = new Rectangle(x, y, w, h);
+        int ix = x + 16, iw = w - 32, y0 = y + 16 - setSy;
+        rSegA = new Rectangle(ix, y0 + 22, iw / 2, 30);
+        rSegB = new Rectangle(ix + iw / 2, y0 + 22, iw - iw / 2, 30);
+        rSwBar = new Rectangle(x + w - 16 - 44, y0 + 66, 44, 26);
+        rSwWheel = new Rectangle(x + w - 16 - 44, y0 + 104, 44, 26);
+        rSlider = new Rectangle(ix + 6, y0 + 170, iw - 12, 24);
+        rUpd = new Rectangle(ix, y0 + 814, iw, 56);
+        rSwDark = new Rectangle(x + w - 16 - 44, y0 + 226, 44, 26);
+        rSwSort = new Rectangle(x + w - 16 - 44, y0 + 264, 44, 26);
+        rSwStart = new Rectangle(x + w - 16 - 44, y0 + 302, 44, 26);
+        rSwUsb = new Rectangle(x + w - 16 - 44, y0 + 340, 44, 26);
+        rSwPerf = new Rectangle(x + w - 16 - 44, y0 + 378, 44, 26);
+        int pcw = (iw - 12) / 3;
+        for (int i = 1; i < PlatNames.Length; i++)
+            rPlatChip[i] = new Rectangle(ix + ((i - 1) % 3) * (pcw + 6), y0 + 446 + ((i - 1) / 3) * 32, pcw, 26);
+        rScanBtn = new Rectangle(ix, y0 + 578, iw, 36);
+        LayoutSetV4(x, w, y0);
+    }
+
+    // ================= self update (drop the new PLauncher.cs) =================
+    static bool IsCs(string f)
+    {
+        return string.Equals(Path.GetExtension(f), ".cs", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static string FindCsc()
+    {
+        string w = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string a = Path.Combine(w, @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
+        if (File.Exists(a)) return a;
+        a = Path.Combine(w, @"Microsoft.NET\Framework\v4.0.30319\csc.exe");
+        return File.Exists(a) ? a : null;
+    }
+
+    string FindIco()
+    {
+        try
+        {
+            string a = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "PLauncher.ico");
+            if (File.Exists(a)) return a;
+            a = Path.Combine(dir, "PLauncher.ico");
+            if (File.Exists(a)) return a;
+            string t = Path.Combine(Path.GetTempPath(), "PLauncher_icon.ico");
+            using (var ic = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+            using (var fs = File.Create(t)) ic.Save(fs);
+            return t;
+        }
+        catch { return null; }
+    }
+
+    void SetUpd(string msg, bool err)
+    {
+        updMsg = msg; updErr = err;
+        if (err) updAuto = false;
+        Invalidate(Rectangle.Inflate(rSet, 6, 6));
+        Invalidate(rSide);
+    }
+
+    void PickUpdate()
+    {
+        if (updBusy) return;
+        using (var d = new OpenFileDialog())
+        {
+            d.Title = "Choisis le nouveau PLauncher.cs";
+            d.Filter = "Code C# (*.cs)|*.cs";
+            if (d.ShowDialog() == DialogResult.OK) StartUpdate(d.FileName);
+        }
+    }
+
+    void StartUpdate(string src)
+    {
+        if (updBusy) return;
+        string text;
+        try { text = File.ReadAllText(src, Encoding.UTF8); }
+        catch { SetUpd("Impossible de lire ce fichier.", true); return; }
+        if (text.IndexOf("class Canvas", StringComparison.Ordinal) < 0 || text.IndexOf("PLauncher", StringComparison.Ordinal) < 0)
+        {
+            SetUpd("Ce fichier ne ressemble pas à PLauncher.cs.", true);
+            return;
+        }
+        string nv = Rx1(text, "const string Ver = \"([^\"]+)\"");
+        Version vn, vc;
+        if (nv != null && Version.TryParse(nv, out vn) && Version.TryParse(Ver, out vc) && vn < vc &&
+            MessageBox.Show("Ce fichier est la v" + nv + ", plus ancienne que ta v" + Ver + ".\nInstaller quand même ?", "PLauncher",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        { SetUpd("Mise à jour annulée.", false); return; }
+        updTo = nv;
+        string csc = FindCsc();
+        if (csc == null) { SetUpd("Compilateur .NET introuvable.", true); return; }
+        string ico = FindIco();
+        string outExe = Path.Combine(Path.GetTempPath(), "PLauncher_" + Guid.NewGuid().ToString("N") + ".exe");
+        string args = "/nologo /codepage:65001 /target:winexe /optimize+ " +
+                      (ico != null ? "/win32icon:\"" + ico + "\" " : "") +
+                      "/out:\"" + outExe + "\" /r:System.Windows.Forms.dll /r:System.Drawing.dll \"" + src + "\"";
+        var log = new StringBuilder();
+        var psi = new ProcessStartInfo(csc, args);
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        try
+        {
+            var p = new Process();
+            p.StartInfo = psi;
+            p.EnableRaisingEvents = true;
+            p.SynchronizingObject = this;
+            p.OutputDataReceived += (s, e) => { if (e.Data != null) lock (log) log.AppendLine(e.Data); };
+            p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (log) log.AppendLine(e.Data); };
+            p.Exited += (s, e) =>
+            {
+                p.WaitForExit();
+                int code = p.ExitCode;
+                p.Dispose();
+                string output;
+                lock (log) output = log.ToString();
+                FinishUpdate(code, outExe, output);
+            };
+            updBusy = true;
+            SetUpd("Compilation en cours…", false);
+            p.Start();
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+        }
+        catch
+        {
+            updBusy = false;
+            SetUpd("Impossible de lancer le compilateur.", true);
+        }
+    }
+
+    void FinishUpdate(int code, string outExe, string output)
+    {
+        updBusy = false;
+        bool auto = updAuto;
+        updAuto = false;
+        if (code != 0 || !File.Exists(outExe))
+        {
+            var sb = new StringBuilder();
+            int n = 0;
+            foreach (var l0 in output.Split('\n'))
+            {
+                string l = l0.Trim();
+                if (l.Length > 0 && l.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 && n++ < 6)
+                    sb.AppendLine(l.Length > 170 ? l.Substring(0, 170) + "…" : l);
+            }
+            if (n == 0) sb.Append(output.Length > 400 ? output.Substring(0, 400) : output);
+            SetUpd("Échec de la compilation, rien n'a été modifié.", true);
+            try { File.Delete(outExe); } catch { }
+            MessageBox.Show("La compilation a échoué. Ton launcher actuel n'a pas été modifié.\n\n" + sb, "PLauncher",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (!auto && MessageBox.Show("Compilation réussie" + (updTo != null ? " (v" + Ver + " → v" + updTo + ")" : "") + ".\nInstaller la mise à jour et redémarrer PLauncher ?", "PLauncher",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            SetUpd("Mise à jour annulée.", false);
+            try { File.Delete(outExe); } catch { }
+            return;
+        }
+        InstallUpdate(outExe);
+    }
+
+    // a running exe can be renamed but not overwritten: old -> .old, new -> PLauncher.exe, restart
+    void InstallUpdate(string newExe)
+    {
+        string exe = Application.ExecutablePath;
+        string old = exe + ".old";
+        try
+        {
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(exe, old);
+            try { File.Move(newExe, exe); }
+            catch { File.Move(old, exe); throw; }
+        }
+        catch
+        {
+            SetUpd("Installation impossible (dossier protégé ?).", true);
+            MessageBox.Show("Impossible de remplacer PLauncher.exe. Vérifie qu'il est dans un dossier où tu peux écrire " +
+                            "(pas Program Files). Ton launcher actuel est intact.", "PLauncher",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            try { File.Delete(newExe); } catch { }
+            return;
+        }
+        Save();
+        try
+        {
+            var psi = new ProcessStartInfo(exe);
+            psi.Arguments = "/restart";
+            psi.WorkingDirectory = Path.GetDirectoryName(exe);
+            Process.Start(psi);
+        }
+        catch { }
+        Application.Exit();
+    }
+
+    // ================= link bubble =================
+    void DrawGlobe(Graphics g, float cx, float cy, Color c)
+    {
+        using (var pen = new Pen(c, 1.7f))
+        {
+            g.DrawEllipse(pen, cx - 9f, cy - 9f, 18f, 18f);
+            g.DrawEllipse(pen, cx - 4f, cy - 9f, 8f, 18f);
+            g.DrawLine(pen, cx - 9f, cy, cx + 9f, cy);
+        }
+    }
+
+    void LayoutLink()
+    {
+        if (!linkOpen) { rLinkPop = Rectangle.Empty; return; }
+        int w = Math.Min(360, Math.Max(220, VW - 2 * M)), h = 108;
+        int x = Math.Max(M, Math.Min(rLink.Right - w, VW - M - w));
+        int y = rMenu.Bottom + 8;
+        rLinkPop = new Rectangle(x, y, w, h);
+        rLinkSend = new Rectangle(x + w - 16 - 84, y + 42, 84, 34);
+        rLinkField = new Rectangle(x + 16, y + 42, w - 32 - 84 - 8, 34);
+        if (linkBox != null)
+        {
+            linkBox.Left = (int)((rLinkField.X + 12) * ds);
+            linkBox.Width = (int)((rLinkField.Width - 24) * ds);
+            linkBox.Top = (int)(rLinkField.Y * ds + (rLinkField.Height * ds - linkBox.Height) / 2f);
+        }
+    }
+
+    void ToggleLink()
+    {
+        if (linkOpen) { CloseLink(); return; }
+        setOpen = false; rSet = Rectangle.Empty; palGrp = null; binOpen = false;
+        if (hubOpen) CloseHub();
+        LayoutBinPop();
+        linkOpen = true; linkErr = false;
+        var tb = new TextBox();
+        tb.BorderStyle = BorderStyle.None;
+        tb.BackColor = cTile; tb.ForeColor = cText;
+        tb.Font = new Font(fam, 13f * ds, FontStyle.Regular, GraphicsUnit.Pixel);
+        tb.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SubmitLink(); }
+            else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; CloseLink(); }
+        };
+        tb.TextChanged += (s, e) =>
+        {
+            if (linkErr) { linkErr = false; Invalidate(Rectangle.Inflate(rLinkPop, 6, 6)); }
+        };
+        linkBox = tb;
+        Controls.Add(tb);
+        LayoutLink();
+        tb.Focus();
+        try { SendMessage(tb.Handle, 0x1501, IntPtr.Zero, "Colle un lien ici (https://…)"); } catch { }
+        Invalidate();
+    }
+
+    void CloseLink()
+    {
+        profOpen = false; rProf = Rectangle.Empty;
+        if (hubOpen) CloseHub();
+        if (!linkOpen && linkBox == null) return;
+        linkOpen = false; linkErr = false; linkSendHot = false;
+        rLinkPop = Rectangle.Empty;
+        if (linkBox != null)
+        {
+            var tb = linkBox;
+            linkBox = null;
+            Controls.Remove(tb);
+            tb.Dispose();
+        }
+        Invalidate();
+    }
+
+    void DrawLinkPop(Graphics g)
+    {
+        if (!linkOpen || rLinkPop.IsEmpty) return;
+        var P = rLinkPop;
+        Color dk = Color.FromArgb(14, 20, 40);
+        using (var p = RA(P, 18))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Ajouter un lien", fB, cText, new RectangleF(P.X + 16, P.Y + 14, P.Width - 32, 20), sfLM);
+        using (var p = RA(rLinkField, 10))
+        {
+            using (var b = new SolidBrush(cTile)) g.FillPath(b, p);
+            using (var pen = new Pen(linkErr ? Color.FromArgb(226, 74, 74) : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        using (var p = RA(rLinkSend, 10))
+        using (var b = new SolidBrush(linkSendHot ? Color.FromArgb(246, 212, 110) : Gold)) g.FillPath(b, p);
+        Txt(g, "Envoyer", fB, dk, rLinkSend, sfCM);
+        if (linkErr) Txt(g, "Lien invalide", fS, Color.FromArgb(226, 100, 100), new RectangleF(P.X + 16, P.Y + 84, P.Width - 32, 16), sfLM);
+        else Txt(g, "Entrée pour ajouter  ·  s'ouvre dans ton navigateur", fS, cSub, new RectangleF(P.X + 16, P.Y + 84, P.Width - 32, 16), sfLM);
+    }
+
+    // square icon with the first letter of the site, in the blue / gold theme
+    static string MakeLinkIcon(string host)
+    {
+        try
+        {
+            string dest = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".png");
+            using (var bmp = new Bitmap(128, 128))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                    using (var br = new LinearGradientBrush(new Rectangle(0, 0, 128, 128), Color.FromArgb(34, 56, 112), Color.FromArgb(14, 24, 56), 90f))
+                        g.FillRectangle(br, 0, 0, 128, 128);
+                    string l = host.Length > 0 ? host.Substring(0, 1).ToUpperInvariant() : "?";
+                    using (var f = new Font(fam, 68f, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var b = new SolidBrush(Gold))
+                        g.DrawString(l, f, b, new RectangleF(0, 0, 128, 128), sfCM);
+                }
+                bmp.Save(dest, ImageFormat.Png);
+            }
+            return dest;
+        }
+        catch { return null; }
+    }
+
+    void SubmitLink()
+    {
+        if (linkBox == null) return;
+        string u = linkBox.Text.Trim();
+        if (u == "") return;
+        if (u.IndexOf("://", StringComparison.Ordinal) < 0) u = "https://" + u;
+        Uri uri;
+        bool ok = u.IndexOf(' ') < 0 && Uri.TryCreate(u, UriKind.Absolute, out uri) &&
+                  (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Host.Length > 0;
+        if (!ok)
+        {
+            linkErr = true;
+            Invalidate(Rectangle.Inflate(rLinkPop, 6, 6));
+            return;
+        }
+        uri = new Uri(u);
+        try
+        {
+            string lk = Path.Combine(dir, "links");
+            Directory.CreateDirectory(lk);
+            string f = Path.Combine(lk, Guid.NewGuid().ToString("N") + ".url");
+            File.WriteAllText(f, "[InternetShortcut]\r\nURL=" + uri.AbsoluteUri + "\r\n");
+            string host = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host.Substring(4) : uri.Host;
+            var n = new App();
+            n.Exe = f;
+            n.Title = host;
+            n.Png = MakeLinkIcon(host);
+            n.Added = DateTime.UtcNow.Ticks;
+            n.Group = 0;
+            LoadImg(n);
+            apps.Add(n);
+            var added = new List<App>();
+            added.Add(n);
+            CloseLink();
+            RankAll(); Relayout(); Save();
+            TriggerFx(added, new Point(VW / 2, VH / 2));
+        }
+        catch { linkErr = true; Invalidate(); }
+    }
+
+    void ToggleSettings()
+    {
+        CloseLink();
+        setOpen = !setOpen;
+        if (setOpen) { setSy = 0; startOn = ReadStartup(); }
+        palGrp = null;
+        binOpen = false;
+        LayoutBinPop();
+        LayoutSet();
+        Invalidate();
+    }
+
+    void SetLevel(int x)
+    {
+        int lv = (int)Math.Round((x - rSlider.X) * 5.0 / Math.Max(1, rSlider.Width));
+        lv = Math.Max(0, Math.Min(5, lv));
+        if (lv != animLv) { animLv = lv; Invalidate(Rectangle.Inflate(rSet, 6, 6)); }
+    }
+
+    void HandleSettingsClick(Point pt)
+    {
+        if (!rSet.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; Invalidate(); return; }
+        if (rSegA.Contains(pt)) shrink = false;
+        else if (rSegB.Contains(pt)) shrink = true;
+        else if (rSwBar.Contains(pt)) showBar = !showBar;
+        else if (rSwWheel.Contains(pt)) wheelTrans = !wheelTrans;
+        else if (rSwDark.Contains(pt)) { dark = !dark; ApplyTheme(); Kick(); }
+        else if (rSwSort.Contains(pt)) { sortPlay = !sortPlay; Relayout(); }
+        else if (rSwStart.Contains(pt)) SetStartup(!startOn);
+        else if (rSwUsb.Contains(pt)) usbWatch = !usbWatch;
+        else if (rSwPerf.Contains(pt)) perfOn = !perfOn;
+        else if (rScanBtn.Contains(pt)) { if (!scanning) { setOpen = false; rSet = Rectangle.Empty; StartScan(false); } }
+        else if (ChipClick(pt)) { }
+        else if (SetV4Click(pt)) { }
+        else if (rUpd.Contains(pt)) PickUpdate();
+        else if (!rSet.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; Invalidate(); return; }
+        Save();
+        Invalidate();
+    }
+
+    void ToggleDel()
+    {
+        del = !del;
+        if (!del)
+        {
+            foreach (var a in apps) a.Sel = false;
+            foreach (var a in bin) a.Sel = false;
+            binOpen = false;
+        }
+        Relayout();
+        Kick();
+    }
+
+    void ToggleSel(App a)
+    {
+        a.Sel = !a.Sel;
+        if (a.Sel) warnStart = Environment.TickCount;
+        Go(a, a == hov ? Hov : 1f);
+        Invalidate(Rectangle.Inflate(rMenu, 8, 8));
+    }
+
+    void ThrowSel()
+    {
+        var sel = new List<App>();
+        foreach (var a in apps) if (a.Sel) sel.Add(a);
+        if (sel.Count == 0 && bin.Count == 0) { trashWob = 1.2f; Kick(); return; }
+        if (sel.Count == 0)
+        {
+            CloseLink();
+            binOpen = !binOpen;
+            setOpen = false; rSet = Rectangle.Empty; palGrp = null;
+            foreach (var a in bin) a.Sel = false;
+            LayoutBinPop();
+            Invalidate();
+            return;
+        }
+        Throw(sel);
+    }
+
+    void Throw(List<App> list)
+    {
+        int now = Environment.TickCount;
+        long ticks = DateTime.UtcNow.Ticks;
+        bool fly = animLv > 0 && TrashOn();
+        int i = 0;
+        foreach (var a in list)
+        {
+            if (fly)
+            {
+                var f = new Fly();
+                var rc = Scr(a.Rect);
+                f.Img = a.Img; f.Custom = a.Custom;
+                f.From = new PointF(rc.X + 48, rc.Y + 42);
+                f.Delay = i * 85; f.Start = now;
+                f.Tile = TileCol(G(a.Group) ?? Main);
+                flies.Add(f);
+            }
+            i++;
+            Detach(a);
+            a.Sel = false; a.Lift = false; a.BinAt = ticks; a.Group = 0;
+            a.Scale = 1f; a.Target = 1f; a.Angle = 0; a.Shake = 0; a.Anim = false; a.Glow = 0;
+            apps.Remove(a);
+            bin.Insert(0, a);
+        }
+        Prune(); RankAll(); Relayout(); Save(); ScheduleExpiry();
+        int n = list.Count;
+        if (animLv > 0)
+        {
+            trashN = n;
+            trashPeak = Math.Min(1f, (n - 1) / 7f);
+            trashStart = now;
+            trashDur = (n - 1) * 85 + 520 + (int)(animLv * 1000 * (0.3f + 0.7f * trashPeak));
+            Kick();
+        }
+    }
+
+    void Detach(App a)
+    {
+        spinning = false; prevGlow = null; winner = null;
+        if (pressApp == a) pressApp = null;
+        if (dragApp == a) dragApp = null;
+        if (hov == a) hov = null;
+        if (shown == a) shown = null;
+        if (chosen == a) chosen = null;
+        if (lastPick == a) lastPick = null;
+        if (dropApp == a) dropApp = null;
+        if (detailApp == a) detailApp = null;
+    }
+
+    void BeginBinDrag()
+    {
+        var bi = binPress;
+        binPress = null;
+        if (bi == null) return;
+        if (!bi.Sel) bi.Sel = true;
+        binDrag = true;
+        Cursor = Cursors.SizeAll;
+        UpdateDrag(mouse);
+        Invalidate();
+    }
+
+    void EndBinDrag(Point pt)
+    {
+        binDrag = false;
+        Cursor = Cursors.Default;
+        SetDrop(null);
+        dragGrp = null;
+        lastDrag = Rectangle.Empty;
+        var t = HitApp(pt, null);
+        var gg = t == null ? GroupAt(pt) : null;
+        int gid = t != null ? t.Group : (gg != null ? gg.Id : -1);
+        bool outside = gid < 0 && IsOutside(pt);
+        if (gid < 0 && !outside) { Invalidate(); return; }
+        var items = new List<App>();
+        foreach (var a in bin) if (a.Sel) items.Add(a);
+        if (items.Count == 0) { Invalidate(); return; }
+        if (gid < 0) gid = MakeGroup();              // blank area = restore into a new bubble
+        Restore(items, gid, pt);
+    }
+
+    void Restore(List<App> items, int gid, Point pt)
+    {
+        if (items.Count == 0) return;
+        foreach (var a in items)
+        {
+            bin.Remove(a);
+            a.Sel = false; a.BinAt = 0; a.Group = gid;
+            a.Scale = 1f; a.Target = 1f; a.Anim = false;
+            apps.Add(a);
+        }
+        RankAll(); Relayout(); Save(); ScheduleExpiry();
+        TriggerFx(items, pt);
+    }
+
+    void OpenPal(Grp gp)
+    {
+        CloseLink();
+        setOpen = false; rSet = Rectangle.Empty;
+        binOpen = false; LayoutBinPop();
+        int pw = 6 * 24 + 5 * 8 + 20, ph = 2 * 24 + 8 + 20;
+        var br = Scr(gp.Brush);
+        int x = Math.Max(M, Math.Min(br.Right - pw, VW - M - pw));
+        int y = br.Bottom + 8;
+        if (y + ph > VH - M) y = br.Y - ph - 8;
+        y = Math.Max(M, y);
+        rPal = new Rectangle(x, y, pw, ph);
+        for (int i = 0; i < 12; i++)
+            swatch[i] = new Rectangle(x + 10 + (i % 6) * 32, y + 10 + (i / 6) * 32, 24, 24);
+        palGrp = gp;
+        Invalidate();
+    }
+
+    // ================= actions =================
+    void ShowMenu(App a, Point pt)
+    {
+        var m = new ContextMenuStrip();
+        m.Items.Add("Lancer", null, (s, x) => Launch(a));
+        m.Items.Add(a.Fav ? "Retirer des favoris" : "Ajouter aux favoris", null, (s, x) => { a.Fav = !a.Fav; Relayout(); Save(); });
+        var pm = new ToolStripMenuItem("Plateforme");
+        foreach (var pn in PlatNames)
+        {
+            var nm = pn;
+            var it = new ToolStripMenuItem(nm == "" ? "Aucune" : nm);
+            it.Checked = (a.Plat ?? "") == nm;
+            it.Click += (s, x) => { a.Plat = nm == "" ? null : nm; Relayout(); Save(); };
+            pm.DropDownItems.Add(it);
+        }
+        m.Items.Add(pm);
+        m.Items.Add("Historique de performance", null, (s, x) => ShowPerfHistory(a));
+        m.Items.Add("Renommer", null, (s, x) => Rename(a));
+        m.Items.Add("Icône par défaut", null, (s, x) => SetIcon(a, null));
+        m.Items.Add("Ouvrir l'emplacement", null, (s, x) => Locate(a));
+        m.Items.Add("Remettre les stats à zéro", null, (s, x) => ResetStats(a));
+        if (a.Group != 0) m.Items.Add("Remettre dans la bulle principale", null, (s, x) => { a.Group = 0; Prune(); Relayout(); Save(); });
+        m.Items.Add("Jeter à la corbeille", null, (s, x) => { var one = new List<App>(); one.Add(a); Throw(one); });
+        m.Closed += (s, x) => m.BeginInvoke((Action)m.Dispose);
+        m.Show(this, new Point((int)(pt.X * ds), (int)(pt.Y * ds)));
+    }
+
+    void Launch(App a)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(a.Exe);
+            psi.UseShellExecute = true;
+            if (a.Exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) psi.WorkingDirectory = Path.GetDirectoryName(a.Exe);
+            var p = Process.Start(psi);
+            a.Launches++;
+            if (a.FirstRun == 0) a.FirstRun = DateTime.UtcNow.Ticks;
+            a.LastRun = DateTime.UtcNow.Ticks;
+            if (a == chosen) ClearGlow();
+            MarkLaunch(a);
+            if (p != null)
+            {
+                try
+                {
+                    long t0 = DateTime.UtcNow.Ticks;
+                    p.EnableRaisingEvents = true;
+                    p.SynchronizingObject = this;
+                    a.Runs++;
+                    PerfStart(a, p);
+                    p.Exited += (s, ev) =>
+                    {
+                        a.PlaySec += (DateTime.UtcNow.Ticks - t0) / TimeSpan.TicksPerSecond;
+                        LogPlay(a, t0, DateTime.UtcNow.Ticks);
+                        if (a.Runs > 0) a.Runs--;
+                        PerfEnd(a);
+                        RankAll(); Save(); Invalidate();
+                        p.Dispose();
+                    };
+                }
+                catch { }
+            }
+            RankAll(); Save();
+            a.Scale = 0.85f; Go(a, Hov);
+            Invalidate(Rectangle.Inflate(rPanel, 20, 20));
+        }
+        catch { }
+    }
+
+    void Rename(App a)
+    {
+        if (editBox != null) return;
+        var tb = new TextBox();
+        tb.Text = a.Label;
+        tb.Font = new Font(fam, 12f * ds, FontStyle.Regular, GraphicsUnit.Pixel);
+        tb.Left = (int)((a.Rect.X + 2) * ds);
+        tb.Top = (int)((a.Rect.Y - sy + 88) * ds);
+        tb.Width = (int)((CW - 4) * ds);
+        tb.TextAlign = HorizontalAlignment.Center;
+        tb.BorderStyle = BorderStyle.FixedSingle;
+        tb.BackColor = cBar; tb.ForeColor = cText;
+        editBox = tb;
+        bool done = false;
+        Action<bool> end = ok =>
+        {
+            if (done) return;
+            done = true;
+            if (ok)
+            {
+                var v = tb.Text.Replace('|', ' ').Trim();
+                a.Title = v == "" ? null : v;
+            }
+            editBox = null;
+            Controls.Remove(tb);
+            tb.Dispose();
+            Inv(a);
+            Save();
+        };
+        tb.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; end(true); }
+            else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; end(false); }
+        };
+        tb.Leave += (s, e) => end(true);
+        Controls.Add(tb);
+        tb.Focus();
+        tb.SelectAll();
+    }
+
+    void Remove(App a)
+    {
+        spinning = false; prevGlow = null; winner = null;
+        if (pressApp == a) pressApp = null;
+        if (dragApp == a) dragApp = null;
+        if (hov == a) hov = null;
+        if (shown == a) shown = null;
+        if (chosen == a) chosen = null;
+        if (lastPick == a) lastPick = null;
+        if (dropApp == a) dropApp = null;
+        DeleteIcon(a.Png);
+        if (a.Img != null) a.Img.Dispose();
+        apps.Remove(a);
+        Prune();
+        RankAll(); Relayout(); Save();
+    }
+
+    void SetIcon(App a, string src)
+    {
+        try
+        {
+            string dest = null;
+            if (src != null)
+            {
+                dest = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".png");
+                using (var s = File.OpenRead(src))
+                using (var i = Image.FromStream(s))
+                using (var r = new Bitmap(128, 128))
+                {
+                    using (var g = Graphics.FromImage(r))
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(i, 0, 0, 128, 128);
+                    }
+                    r.Save(dest, ImageFormat.Png);
+                }
+            }
+            DeleteIcon(a.Png);
+            a.Png = dest;
+            LoadImg(a);
+            Inv(a);
+            Save();
+        }
+        catch { }
+    }
+
+    static void DeleteIcon(string p)
+    {
+        try { if (p != null) File.Delete(p); } catch { }
+    }
+
+    void Locate(App a)
+    {
+        try { Process.Start("explorer.exe", "/select,\"" + a.Exe + "\""); } catch { }
+    }
+
+    void ResetStats(App a)
+    {
+        a.Launches = 0; a.LastRun = 0; a.PlaySec = 0;
+        RankAll(); Save(); Invalidate();
+    }
+
+    // ================= roulette =================
+    void ClearGlow()
+    {
+        if (chosen != null) { chosen.Glow = 0; Inv(chosen); chosen = null; }
+        if (prevGlow != null) { prevGlow.Glow = 0; Inv(prevGlow); prevGlow = null; }
+        winner = null;
+    }
+
+    void Spin()
+    {
+        if (apps.Count == 0 || spinning) return;
+        ClearGlow();
+        if (tab == 0) GoLibrary();
+        pool.Clear();
+        foreach (var pa0 in apps) if (!Filtering() || Vis(pa0)) pool.Add(pa0);
+        int n = pool.Count;
+        if (n == 0) { Toast("Roulette impossible", "Aucun jeu ne correspond au filtre"); return; }
+        if (Filtering()) Toast("Roulette filtrée", n + (n > 1 ? " jeux en lice" : " jeu en lice"));
+        var win = Pick();
+        seq.Clear();
+        if (n > 1)
+        {
+            int len = 12 + rnd.Next(5);
+            App prev = null;
+            for (int i = 0; i < len - 1; i++)
+            {
+                App a;
+                int guard = 0;
+                do { a = pool[rnd.Next(n)]; }
+                while ((a == prev || (i == len - 2 && a == win)) && ++guard < 30);
+                seq.Add(a);
+                prev = a;
+            }
+        }
+        seq.Add(win);
+        step = -1; prevGlow = null; winner = null;
+        spinning = true; spinSpd = 26f;
+        nextTick = Environment.TickCount;
+        Kick();
+    }
+
+    // weighted pick: likes what you play, but avoids overplayed / just-played games and favors never-launched ones
+    App Pick()
+    {
+        int n = pool.Count;
+        if (n == 1) return pool[0];
+        double tot = 0;
+        foreach (var a in pool) tot += a.Launches;
+        double avg = tot / n;
+        var w = new double[n];
+        double sum = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var a = pool[i];
+            double x = 1 + a.Launches;
+            if (a.Launches == 0) x = avg + 2;
+            else if (a.Launches > 2 * avg + 3) x *= 0.35;
+            double hrs = a.LastRun == 0 ? 9999 : (DateTime.UtcNow - new DateTime(a.LastRun, DateTimeKind.Utc)).TotalHours;
+            if (hrs < 4) x *= 0.1; else if (hrs < 24) x *= 0.5;
+            if (a == lastPick) x *= 0.2;
+            if (a.Runs > 0) x *= 0.05;
+            w[i] = x; sum += x;
+        }
+        double r = rnd.NextDouble() * sum;
+        for (int i = 0; i < n; i++) { r -= w[i]; if (r <= 0) return pool[i]; }
+        return pool[n - 1];
+    }
+}
+
+class Cand
+{
+    public string Name, Plat, Url, Exe, IconExe;
+    public bool On = true;
+}
+
+class PerfS
+{
+    public App A;
+    public Process P;
+    public long T0;
+    public TimeSpan LastCpu;
+    public long LastTick;
+    public double SRam, SCpu, SGpu, RamPeak, CurRam, CurCpu, CurGpu = -1, TotMb;
+    public int N, NG;
+    public bool Done;
+}
+
+partial class Canvas
+{
+    const int SrchH = 36;
+    public const string Ver = "0.0.5";          // bump together with the AssemblyVersion lines at the top of the file
+    string updTo;
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
+    static readonly string perfFile = Path.Combine(dir, "perf.txt");
+
+    bool favOnly, sortPlay, usbWatch, perfOn = true, scanDone, startOn;
+    string platF, qry = "", scanMsg;
+    TextBox srchBox;
+    Rectangle rSearch, rSrchField, rFavF, rPlatF;
+    int setSy, setMax;
+    Rectangle rSwSort, rSwStart, rSwUsb, rSwPerf, rScanBtn, rPlatL, rPlatR;
+    Rectangle[] rPlatChip = new Rectangle[12];
+    bool[] platOn = { true, true, true, true, true, true, true, true, true, true, true, true };
+    Timer platTimer;
+    int platT0, platDir;
+    string platOld;
+    App detailApp;
+    Rectangle rDetPlay, rDetFav, rDetPlL, rDetPlR, rDetX;
+    double dRamAvg, dRamMax, dCpu, dGpu = -1, dTot;
+    int dSess;
+
+    // game detection
+    bool scanOpen, scanning, scanAuto;
+    List<Cand> cands = new List<Cand>();
+    Rectangle rScan, rScanList, rScanAll, rScanAdd, rScanClose;
+    int scanSy, scanMax;
+    const int RowH = 34;
+
+    // performance
+    List<PerfS> perfs = new List<PerfS>();
+    PerfS perfShow;
+    Timer perfTimer, perfHide;
+    int gpuState;
+    Dictionary<string, CounterSample> gpuPrev = new Dictionary<string, CounterSample>();
+    static readonly int cores = Math.Max(1, Environment.ProcessorCount);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MEMSTAT
+    {
+        public uint dwLength, dwMemoryLoad;
+        public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern bool GlobalMemoryStatusEx(ref MEMSTAT m);
+
+    public bool UsbOn { get { return usbWatch; } }
+
+    void InitExtras()
+    {
+        srchBox = new TextBox();
+        srchBox.BorderStyle = BorderStyle.None;
+        srchBox.Font = new Font(fam, 13f * ds, FontStyle.Regular, GraphicsUnit.Pixel);
+        srchBox.BackColor = cField; srchBox.ForeColor = cText;
+        InitFonts();
+        LoadBg();
+        srchBox.TextChanged += (s, e) => { qry = srchBox.Text.Trim().ToLowerInvariant(); if (qry.Length > 0 && tab == 0) tab = 1; Relayout(); };
+        srchBox.GotFocus += (s, e) => Invalidate(Rectangle.Inflate(rSearch, 6, 6));
+        srchBox.LostFocus += (s, e) => Invalidate(Rectangle.Inflate(rSearch, 6, 6));
+        srchBox.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; srchBox.Text = ""; }
+        };
+        Controls.Add(srchBox);
+        perfTimer = new Timer();
+        perfTimer.Interval = 3000;
+        perfTimer.Tick += PerfTick;
+        platTimer = new Timer();
+        platTimer.Interval = 16;
+        platTimer.Tick += (s, e) => { Invalidate(Rectangle.Inflate(rPlatF, 6, 6)); if (Environment.TickCount - platT0 >= 240) platTimer.Stop(); };
+        perfHide = new Timer();
+        perfHide.Interval = 12000;
+        perfHide.Tick += (s, e) => { perfHide.Stop(); if (perfShow != null && perfShow.Done) { perfShow = null; Invalidate(); } };
+        HandleCreated += (s, e) => BeginInvoke((Action)(() =>
+        {
+            try { SendMessage(srchBox.Handle, 0x1501, (IntPtr)1, "Rechercher un jeu ou logiciel…"); } catch { }
+            if (!scanDone) { scanDone = true; Save(); StartScan(true); }
+        }));
+    }
+
+    // ================= search / favorites / platforms =================
+    bool Filtering() { return favOnly || platF != null || tagF != null || qry.Length > 0; }
+
+    bool Vis(App a)
+    {
+        if (favOnly && !a.Fav) return false;
+        if (platF != null && a.Plat != platF) return false;
+        if (tagF != null && !HasTag(a, tagF)) return false;
+        if (qry.Length > 0 && a.Label.ToLowerInvariant().IndexOf(qry, StringComparison.Ordinal) < 0) return false;
+        return true;
+    }
+
+    static void SortPlay(List<App> l)
+    {
+        l.Sort(delegate(App x, App y)
+        {
+            int c = y.PlaySec.CompareTo(x.PlaySec);
+            if (c == 0) c = y.Launches.CompareTo(x.Launches);
+            if (c == 0) c = x.Added.CompareTo(y.Added);
+            return c;
+        });
+    }
+
+    static string GuessPlat(string p)
+    {
+        if (string.IsNullOrEmpty(p)) return null;
+        string s = p.ToLowerInvariant().Replace('/', '\\');
+        if (s.Contains("\\steamapps\\")) return "Steam";
+        if (s.Contains("\\epic games\\")) return "Epic Games";
+        if (s.Contains("\\gog")) return "GOG";
+        if (s.Contains("minecraft")) return "Minecraft";
+        if (s.Contains("curseforge")) return "CurseForge";
+        if (s.Contains("\\xboxgames\\")) return "Xbox";
+        if (s.Contains("\\ea games\\") || s.Contains("\\origin games\\") || s.Contains("\\ea app\\")) return "EA";
+        if (s.Contains("\\ubisoft")) return "Ubisoft";
+        if (s.Contains("battle.net") || s.Contains("\\blizzard")) return "Battle.net";
+        return null;
+    }
+
+    bool PlatOn(string n)
+    {
+        for (int i = 1; i < PlatNames.Length; i++) if (PlatNames[i] == n) return platOn[i];
+        return true;
+    }
+
+    void CyclePlat(int dir)
+    {
+        var l = new List<string>();
+        l.Add(null);
+        var names = new List<string>();
+        foreach (var a in apps) if (a.Plat != null && PlatOn(a.Plat) && !names.Contains(a.Plat)) names.Add(a.Plat);
+        names.Sort(StringComparer.CurrentCultureIgnoreCase);
+        l.AddRange(names);
+        int i = l.IndexOf(platF);
+        if (i < 0) i = 0;
+        int j = (i + dir + l.Count) % l.Count;
+        if (j == i) { platF = l[j]; Relayout(); return; }
+        platOld = platF ?? "Toutes"; platDir = dir; platT0 = Environment.TickCount;
+        platF = l[j];
+        platTimer.Start();
+        Relayout();
+    }
+
+    static PointF[] StarPts(float cx, float cy, float R)
+    {
+        var pts = new PointF[10];
+        for (int i = 0; i < 10; i++)
+        {
+            double a = -Math.PI / 2 + i * Math.PI / 5;
+            float rr = (i % 2 == 0) ? R : R * 0.45f;
+            pts[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr);
+        }
+        return pts;
+    }
+
+    void DrawStar(Graphics g, float cx, float cy, float R, Color c, bool fill)
+    {
+        var pts = StarPts(cx, cy, R);
+        if (fill)
+        {
+            using (var b = new SolidBrush(c)) g.FillPolygon(b, pts);
+            using (var pen = new Pen(Color.FromArgb(110, 60, 40, 0), 1f)) { pen.LineJoin = LineJoin.Round; g.DrawPolygon(pen, pts); }
+        }
+        else
+            using (var pen = new Pen(c, 1.7f)) { pen.LineJoin = LineJoin.Round; g.DrawPolygon(pen, pts); }
+    }
+
+    // ================= startup with Windows / USB =================
+    static bool ReadStartup()
+    {
+        try
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey))
+                return k != null && k.GetValue("PLauncher") != null;
+        }
+        catch { return false; }
+    }
+
+    void SetStartup(bool on)
+    {
+        try
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
+            {
+                if (on) k.SetValue("PLauncher", "\"" + Application.ExecutablePath + "\" /min");
+                else k.DeleteValue("PLauncher", false);
+            }
+            startOn = on;
+        }
+        catch { }
+    }
+
+    public bool HasRemovable(int mask)
+    {
+        for (int i = 0; i < 26; i++)
+        {
+            if ((mask & (1 << i)) == 0) continue;
+            try
+            {
+                var di = new DriveInfo(((char)('A' + i)).ToString() + ":\\");
+                if (di.DriveType == DriveType.Removable) return true;
+            }
+            catch { }
+        }
+        return false;
+    }
+
+    // ================= settings extras =================
+    void SetWheel(int delta)
+    {
+        setSy = Math.Max(0, Math.Min(setMax, setSy - delta / 3));
+        LayoutSet();
+        Invalidate(Rectangle.Inflate(rSet, 6, 6));
+    }
+
+    void DrawSettingsExtra(Graphics g, Rectangle P, int ix, int iw, int y0, Color gold, Color dk)
+    {
+        DrawSetV4(g, ix, iw, y0);
+        Txt(g, "Mode sombre", fN, cText, new RectangleF(ix, y0 + 226, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwDark, dark);
+        Txt(g, "Trier par temps de jeu", fN, cText, new RectangleF(ix, y0 + 264, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwSort, sortPlay);
+        Txt(g, "Lancer avec Windows", fN, cText, new RectangleF(ix, y0 + 302, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwStart, startOn);
+        Txt(g, "Ouvrir au branchement d'une clé USB", fN, cText, new RectangleF(ix, y0 + 340, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwUsb, usbWatch);
+        Txt(g, "Suivi des performances", fN, cText, new RectangleF(ix, y0 + 378, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwPerf, perfOn);
+        Txt(g, "Plateformes du défilement", fB, cText, new RectangleF(ix, y0 + 422, iw, 20), sfLM);
+        for (int i = 1; i < PlatNames.Length; i++)
+        {
+            var r = rPlatChip[i];
+            bool on = platOn[i];
+            using (var p = RA(r, 10))
+            {
+                using (var b = new SolidBrush(on ? Color.FromArgb(60, gold) : Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
+                using (var pen = new Pen(on ? gold : cBorder, 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, PlatNames[i], fS, on ? cText : cSub, r, sfCM);
+        }
+        using (var p = RA(rScanBtn, 12))
+        using (var b = new SolidBrush(scanning ? Mix(cBar, tint, 0.12f) : gold)) g.FillPath(b, p);
+        Txt(g, scanning ? "Recherche en cours…" : "Rechercher les jeux", fB, scanning ? cText : dk, rScanBtn, sfCM);
+        if (scanMsg != null) Txt(g, scanMsg, fS, cSub, new RectangleF(ix, y0 + 618, iw, 16), sfLM);
+        if (setMax > 0)
+        {
+            int th = Math.Max(24, (int)(P.Height * (float)P.Height / (P.Height + setMax)));
+            int ty = P.Y + (int)((P.Height - th) * (float)setSy / setMax);
+            using (var p = RA(new Rectangle(P.Right - 7, ty, 3, th), 1))
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.3f))) g.FillPath(b, p);
+        }
+    }
+
+    bool ChipClick(Point pt)
+    {
+        for (int i = 1; i < PlatNames.Length; i++)
+            if (rPlatChip[i].Contains(pt))
+            {
+                platOn[i] = !platOn[i];
+                if (platF == PlatNames[i] && !platOn[i]) platF = null;
+                Relayout();
+                return true;
+            }
+        return false;
+    }
+
+    string PlatBits()
+    {
+        var sb = new StringBuilder();
+        for (int i = 1; i < PlatNames.Length; i++) sb.Append(platOn[i] ? '1' : '0');
+        return sb.ToString();
+    }
+
+    // ================= game detection =================
+    Dictionary<string, bool> ExistingKeys()
+    {
+        var ex = new Dictionary<string, bool>();
+        var all = new List<App>(apps);
+        all.AddRange(bin);
+        foreach (var a in all)
+        {
+            ex[a.Exe.ToLowerInvariant()] = true;
+            ex["n:" + Norm(a.Label)] = true;
+        }
+        return ex;
+    }
+
+    void StartScan(bool auto)
+    {
+        if (scanning) return;
+        scanning = true; scanAuto = auto;
+        scanMsg = "Recherche en cours…";
+        var ex = ExistingKeys();
+        Invalidate();
+        var th = new System.Threading.Thread(() =>
+        {
+            List<Cand> res;
+            try { res = Scan(ex); } catch { res = new List<Cand>(); }
+            try { BeginInvoke((Action)(() => ScanFinished(res))); } catch { }
+        });
+        th.IsBackground = true;
+        th.Priority = System.Threading.ThreadPriority.BelowNormal;
+        th.SetApartmentState(System.Threading.ApartmentState.STA);
+        th.Start();
+    }
+
+    void ScanFinished(List<Cand> res)
+    {
+        scanning = false;
+        cands = res;
+        scanMsg = res.Count == 0 ? "Aucun nouveau jeu trouvé" : res.Count + " jeu(x) trouvé(s)";
+        if (res.Count > 0 || !scanAuto)
+        {
+            scanOpen = true; scanSy = 0;
+            setOpen = false; rSet = Rectangle.Empty;
+            binOpen = false; LayoutBinPop(); palGrp = null;
+            CloseLink();
+            if (hov != null) { hov.Shake = 0; Go(hov, 1f); hov = null; }
+            LayoutScan();
+        }
+        Invalidate();
+    }
+
+    static string Norm(string s)
+    {
+        var sb = new StringBuilder();
+        foreach (char c in (s ?? ""))
+            if (char.IsLetterOrDigit(c)) sb.Append(char.ToLowerInvariant(c));
+        return sb.ToString();
+    }
+
+    static string LinkPath(string pre, string id)
+    {
+        var sb = new StringBuilder();
+        foreach (char c in id) sb.Append(char.IsLetterOrDigit(c) ? c : '_');
+        return Path.Combine(Path.Combine(dir, "links"), pre + "_" + sb + ".url");
+    }
+
+    static string RegStr(Microsoft.Win32.RegistryKey hive, string sub, string name)
+    {
+        try
+        {
+            using (var k = hive.OpenSubKey(sub))
+            {
+                if (k == null) return null;
+                var v = k.GetValue(name);
+                return v == null ? null : v.ToString();
+            }
+        }
+        catch { return null; }
+    }
+
+    static string Rx1(string t, string pat)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(t, pat);
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    static string JStr(string t, string key)
+    {
+        string v = Rx1(t, "\"" + key + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        return v == null ? null : v.Replace("\\\\", "\\").Replace("\\\"", "\"").Replace("\\/", "/");
+    }
+
+    List<Cand> Scan(Dictionary<string, bool> ex)
+    {
+        var res = new List<Cand>();
+        var seen = new Dictionary<string, bool>();
+        Action<Cand> add = c =>
+        {
+            if (c == null || string.IsNullOrEmpty(c.Name) || string.IsNullOrEmpty(c.Exe) || res.Count >= 500) return;
+            c.Name = c.Name.Replace('|', ' ').Trim();
+            if (c.Name.Length == 0) return;
+            string k1 = c.Exe.ToLowerInvariant(), kn = "n:" + Norm(c.Name);
+            if (ex.ContainsKey(k1) || seen.ContainsKey(k1) || ex.ContainsKey(kn) || seen.ContainsKey(kn)) return;
+            if (c.IconExe != null && (ex.ContainsKey(c.IconExe.ToLowerInvariant()) || seen.ContainsKey(c.IconExe.ToLowerInvariant()))) return;
+            seen[k1] = true; seen[kn] = true;
+            if (c.IconExe != null) seen[c.IconExe.ToLowerInvariant()] = true;
+            res.Add(c);
+        };
+        try { ScanSteam(add); } catch { }
+        try { ScanEpic(add); } catch { }
+        try { ScanGog(add); } catch { }
+        try { ScanLaunchers(add); } catch { }
+        try { ScanShortcuts(add); } catch { }
+        try { ScanFolders(add); } catch { }
+        res.Sort((x, y) => string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase));
+        return res;
+    }
+
+    void ScanSteam(Action<Cand> add)
+    {
+        string sp = RegStr(Microsoft.Win32.Registry.CurrentUser, @"Software\Valve\Steam", "SteamPath");
+        if (sp == null) sp = RegStr(Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath");
+        if (sp == null) sp = RegStr(Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\Valve\Steam", "InstallPath");
+        if (sp == null) return;
+        sp = sp.Replace('/', '\\');
+        var libs = new List<string>();
+        libs.Add(sp);
+        string vdf = Path.Combine(sp, @"steamapps\libraryfolders.vdf");
+        if (File.Exists(vdf))
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
+            {
+                string lp = m.Groups[1].Value.Replace(@"\\", @"\");
+                if (!libs.Contains(lp)) libs.Add(lp);
+            }
+        string steamExe = Path.Combine(sp, "steam.exe");
+        foreach (var lib in libs)
+        {
+            string sa = Path.Combine(lib, "steamapps");
+            if (!Directory.Exists(sa)) continue;
+            foreach (var f in Directory.GetFiles(sa, "appmanifest_*.acf"))
+            {
+                string t = File.ReadAllText(f);
+                string id = Rx1(t, "\"appid\"\\s+\"(\\d+)\"");
+                string name = Rx1(t, "\"name\"\\s+\"([^\"]*)\"");
+                string inst = Rx1(t, "\"installdir\"\\s+\"([^\"]*)\"");
+                string fl = Rx1(t, "\"StateFlags\"\\s+\"(\\d+)\"");
+                int flags;
+                if (id == null || name == null) continue;
+                if (fl != null && int.TryParse(fl, out flags) && (flags & 4) == 0) continue;
+                if (id == "228980" || name.StartsWith("Steamworks", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("Proton", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("Steam Linux Runtime", StringComparison.OrdinalIgnoreCase) ||
+                    name.IndexOf("Redistributable", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("Dedicated Server", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                var c = new Cand();
+                c.Name = name.Replace("\\\"", "\"");
+                c.Plat = "Steam";
+                c.Url = "steam://rungameid/" + id;
+                c.Exe = LinkPath("steam", id);
+                c.IconExe = BestExe(Path.Combine(sa, "common\\" + (inst ?? "")), name);
+                if (c.IconExe == null && File.Exists(steamExe)) c.IconExe = steamExe;
+                add(c);
+            }
+        }
+    }
+
+    void ScanEpic(Action<Cand> add)
+    {
+        string md = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests");
+        if (!Directory.Exists(md)) return;
+        foreach (var f in Directory.GetFiles(md, "*.item"))
+        {
+            string t = File.ReadAllText(f);
+            string name = JStr(t, "DisplayName"), app = JStr(t, "AppName"), loc = JStr(t, "InstallLocation"), exe = JStr(t, "LaunchExecutable");
+            if (name == null || app == null || string.IsNullOrEmpty(exe)) continue;
+            if (System.Text.RegularExpressions.Regex.IsMatch(t, "\"bIsIncompleteInstall\"\\s*:\\s*true")) continue;
+            if (name.IndexOf("Epic Games Launcher", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            var c = new Cand();
+            c.Name = name;
+            c.Plat = "Epic Games";
+            c.Url = "com.epicgames.launcher://apps/" + Uri.EscapeDataString(app) + "?action=launch&silent=true";
+            c.Exe = LinkPath("epic", app);
+            string ie = loc == null ? null : Path.Combine(loc, exe);
+            c.IconExe = (ie != null && File.Exists(ie)) ? ie : BestExe(loc, name);
+            add(c);
+        }
+    }
+
+    void ScanGog(Action<Cand> add)
+    {
+        string[] subs = { @"SOFTWARE\WOW6432Node\GOG.com\Games", @"SOFTWARE\GOG.com\Games" };
+        foreach (var sub in subs)
+        {
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(sub))
+            {
+                if (k == null) continue;
+                foreach (var n in k.GetSubKeyNames())
+                    using (var g = k.OpenSubKey(n))
+                    {
+                        if (g == null) continue;
+                        object nm = g.GetValue("gameName"), ex = g.GetValue("exe");
+                        if (nm == null || ex == null || !File.Exists(ex.ToString())) continue;
+                        var c = new Cand();
+                        c.Name = nm.ToString(); c.Plat = "GOG"; c.Exe = ex.ToString();
+                        add(c);
+                    }
+            }
+        }
+    }
+
+    void ScanLaunchers(Action<Cand> add)
+    {
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string[][] known =
+        {
+            new[] { "Minecraft Launcher", "Minecraft", pf86 + @"\Minecraft Launcher\MinecraftLauncher.exe" },
+            new[] { "Minecraft Launcher", "Minecraft", pf + @"\Minecraft Launcher\MinecraftLauncher.exe" },
+            new[] { "Minecraft Launcher", "Minecraft", la + @"\Programs\Minecraft Launcher\MinecraftLauncher.exe" },
+            new[] { "CurseForge", "CurseForge", la + @"\Programs\CurseForge\CurseForge.exe" },
+            new[] { "CurseForge", "CurseForge", pf + @"\CurseForge\CurseForge.exe" },
+            new[] { "Prism Launcher", "Minecraft", la + @"\Programs\PrismLauncher\prismlauncher.exe" },
+            new[] { "Battle.net", "Battle.net", pf86 + @"\Battle.net\Battle.net Launcher.exe" },
+            new[] { "EA app", "EA", pf + @"\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe" },
+            new[] { "Ubisoft Connect", "Ubisoft", pf86 + @"\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe" },
+            new[] { "Riot Client", "Autre", @"C:\Riot Games\Riot Client\RiotClientServices.exe" }
+        };
+        foreach (var k in known)
+            if (File.Exists(k[2])) { var c = new Cand(); c.Name = k[0]; c.Plat = k[1]; c.Exe = k[2]; add(c); }
+    }
+
+    static readonly string[] KwNames = { "minecraft", "curseforge", "tlauncher", "prism launcher", "battle.net", "ea app", "ubisoft connect", "riot client", "roblox" };
+    static readonly string[] GamePaths = { "\\steamapps\\common\\", "\\epic games\\", "\\gog", "\\xboxgames\\", "\\games\\", "\\jeux\\", "\\riot games\\", "\\origin games\\", "\\ea games\\", "\\ubisoft game launcher\\games\\" };
+
+    void ScanShortcuts(Action<Cand> add)
+    {
+        var roots = new List<string>();
+        roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu));
+        roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu));
+        roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+        int cnt = 0;
+        foreach (var r in roots)
+        {
+            if (string.IsNullOrEmpty(r) || !Directory.Exists(r)) continue;
+            string[] files;
+            try { files = Directory.GetFiles(r, "*.lnk", SearchOption.AllDirectories); } catch { continue; }
+            foreach (var f in files)
+            {
+                if (++cnt > 600) return;
+                string name = Path.GetFileNameWithoutExtension(f);
+                string ln = name.ToLowerInvariant();
+                if (ln.Contains("uninstall") || ln.Contains("désinstall") || ln.Contains("readme") || ln.Contains("manual") ||
+                    ln.Contains("website") || ln.Contains("site web") || ln.Contains("support")) continue;
+                string il;
+                string tg = ResolveLnk(f, out il);
+                bool kw = false;
+                foreach (var k in KwNames) if (ln.Contains(k)) { kw = true; break; }
+                bool ok = kw;
+                string tl = tg == null ? "" : tg.ToLowerInvariant();
+                if (!ok && tl.EndsWith(".exe"))
+                {
+                    foreach (var gp in GamePaths) if (tl.Contains(gp)) { ok = true; break; }
+                    if (!ok)
+                    {
+                        string td = Path.GetDirectoryName(tg);
+                        if (td != null && !BadDir(Path.GetFileName(td)) && HasGameSignals(td)) ok = true;
+                    }
+                }
+                if (!ok) continue;
+                var c = new Cand();
+                c.Name = name; c.Exe = f;
+                c.Plat = GuessPlat(tg) ?? GuessPlat(name) ?? "PC";
+                add(c);
+            }
+        }
+    }
+
+    static bool BadDir(string n)
+    {
+        n = (n ?? "").ToLowerInvariant();
+        string[] bad = { "windows", "$recycle.bin", "system volume information", "programdata", "users", "microsoft", "common files",
+                         "windowsapps", "intel", "nvidia", "nvidia corporation", "amd", "msbuild", "dotnet", "reference assemblies",
+                         "windows defender", "internet explorer", "java", "steam", "temp", "recovery", "perflogs", "config.msi",
+                         "$winreagent", "documents and settings", "modifiableapps", "uninstall information", "packages" };
+        foreach (var b in bad) if (n == b) return true;
+        return n.StartsWith("$");
+    }
+
+    static bool BadExe(string fn)
+    {
+        string[] bad = { "unins", "setup", "install", "redist", "crash", "report", "vcredist", "dxsetup", "dotnet", "prereq",
+                         "easyanticheat", "benchmark", "updater", "uninst", "helper", "cefsub", "notification", "vc_", "directx", "oalinst", "physx" };
+        foreach (var b in bad) if (fn.Contains(b)) return true;
+        return false;
+    }
+
+    // picks the most plausible game executable of a folder (name match + size), without recursing deeply
+    static string BestExe(string d, string name)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) return null;
+            string best = null;
+            double bs = -1;
+            string nn = Norm(name);
+            var dirs = new List<string>();
+            dirs.Add(d);
+            foreach (var s in Directory.GetDirectories(d))
+            {
+                string sn = Path.GetFileName(s).ToLowerInvariant();
+                if (sn.StartsWith("bin") || sn == "game" || sn == "x64" || sn == "win64")
+                {
+                    dirs.Add(s);
+                    try
+                    {
+                        foreach (var s2 in Directory.GetDirectories(s))
+                            if (Path.GetFileName(s2).ToLowerInvariant().StartsWith("win")) dirs.Add(s2);
+                    }
+                    catch { }
+                }
+            }
+            foreach (var dd in dirs)
+                foreach (var f in Directory.GetFiles(dd, "*.exe"))
+                {
+                    string fn = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+                    if (BadExe(fn)) continue;
+                    double sc = 0;
+                    try { sc = Math.Min(60.0, new FileInfo(f).Length / 1048576.0); } catch { }
+                    string nf = Norm(fn);
+                    if (nf.Length > 2 && nn.Length > 2 && (nf == nn || nn.Contains(nf) || nf.Contains(nn))) sc += 100;
+                    if (dd == d) sc += 5;
+                    if (sc > bs) { bs = sc; best = f; }
+                }
+            return best;
+        }
+        catch { return null; }
+    }
+
+    // a folder looks like a game when it holds typical engine / store SDK files
+    static bool HasGameSignals(string d)
+    {
+        try
+        {
+            int sc = 0;
+            foreach (var f in Directory.GetFiles(d))
+            {
+                string n = Path.GetFileName(f).ToLowerInvariant();
+                string x = Path.GetExtension(n);
+                if (n == "steam_api.dll" || n == "steam_api64.dll" || n == "unityplayer.dll" || n == "gameassembly.dll" ||
+                    n.StartsWith("unitycrashhandler") || n.StartsWith("galaxy") || n.StartsWith("eossdk") ||
+                    n == "openvr_api.dll" || n == "discord_game_sdk.dll" || n == "data.win") sc += 2;
+                else if (x == ".pak" || x == ".bsa" || x == ".wad" || x == ".vpk" || x == ".ba2" || x == ".pck" ||
+                         n.StartsWith("fmod") || n.StartsWith("physx")) sc += 1;
+                if (sc >= 2) return true;
+            }
+            bool eng = false, bin = false;
+            foreach (var s in Directory.GetDirectories(d))
+            {
+                string n = Path.GetFileName(s).ToLowerInvariant();
+                if (n.EndsWith("_data") || n == "easyanticheat" || n == "battleye" || n == "eos_anticheat") return true;
+                if (n == "engine") eng = true;
+                if (n == "binaries") bin = true;
+            }
+            return (eng && bin) || sc >= 2;
+        }
+        catch { return false; }
+    }
+
+    void TryGameDir(string d, Action<Cand> add, int depth, bool lib)
+    {
+        string name = Path.GetFileName(d);
+        if (BadDir(name)) return;
+        bool sig = HasGameSignals(d);
+        string ex = (sig || lib) ? BestExe(d, name) : null;
+        if (ex != null)
+        {
+            bool big = false;
+            try { big = new FileInfo(ex).Length > 3 * 1048576; } catch { }
+            if (sig || big)
+            {
+                var c = new Cand();
+                c.Name = name; c.Exe = ex; c.Plat = GuessPlat(d) ?? "PC";
+                add(c);
+                return;
+            }
+        }
+        if (lib && depth < 2)
+            try { foreach (var s in Directory.GetDirectories(d)) TryGameDir(s, add, depth + 1, true); } catch { }
+    }
+
+    void ScanFolders(Action<Cand> add)
+    {
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string[] libNames = { "Games", "Jeux", "Game", "XboxGames", "GOG Games", "Epic Games", "Riot Games", "EA Games", "Origin Games", "Ubisoft", "SteamLibrary", "Games Library" };
+        var libs = new List<string>();
+        var general = new List<string>();
+        foreach (var di in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (di.DriveType != DriveType.Fixed || !di.IsReady) continue;
+                string r = di.RootDirectory.FullName;
+                foreach (var ln in libNames)
+                {
+                    string p = Path.Combine(r, ln);
+                    if (Directory.Exists(p)) libs.Add(p);
+                }
+                general.Add(r);
+            }
+            catch { }
+        }
+        foreach (var root in new[] { pf, pf86 })
+        {
+            if (string.IsNullOrEmpty(root)) continue;
+            general.Add(root);
+            string[] sub = { "Epic Games", "EA Games", "Origin Games", @"Ubisoft\Ubisoft Game Launcher\games", @"GOG Galaxy\Games", "Games" };
+            foreach (var s in sub)
+            {
+                string p = Path.Combine(root, s);
+                if (Directory.Exists(p) && !libs.Contains(p)) libs.Add(p);
+            }
+        }
+        foreach (var l in libs)
+            try { foreach (var s in Directory.GetDirectories(l)) TryGameDir(s, add, 0, true); } catch { }
+        foreach (var gdir in general)
+            try { foreach (var s in Directory.GetDirectories(gdir)) TryGameDir(s, add, 2, false); } catch { }
+    }
+
+    // ----- results panel -----
+    void LayoutScan()
+    {
+        if (!scanOpen) { rScan = Rectangle.Empty; return; }
+        int w = Math.Min(460, VW - 2 * M), h = Math.Min(560, VH - 2 * M);
+        w = Math.Max(w, 200); h = Math.Max(h, 220);
+        rScan = new Rectangle(Math.Max(0, (VW - w) / 2), Math.Max(0, (VH - h) / 2), w, h);
+        rScanList = new Rectangle(rScan.X + 10, rScan.Y + 58, w - 20, h - 58 - 62);
+        scanMax = Math.Max(0, cands.Count * RowH - rScanList.Height);
+        scanSy = Math.Max(0, Math.Min(scanMax, scanSy));
+        int by = rScan.Bottom - 50;
+        rScanClose = new Rectangle(rScan.Right - 16 - 80, by, 80, 36);
+        rScanAdd = new Rectangle(rScanClose.X - 8 - 120, by, 120, 36);
+        rScanAll = new Rectangle(rScan.X + 16, by, Math.Max(60, rScanAdd.X - 8 - rScan.X - 16), 36);
+    }
+
+    void ScanWheel(int delta)
+    {
+        scanSy = Math.Max(0, Math.Min(scanMax, scanSy - delta / 2));
+        Invalidate(rScan);
+    }
+
+    int CheckedCount()
+    {
+        int n = 0;
+        foreach (var c in cands) if (c.On) n++;
+        return n;
+    }
+
+    void ScanClick(Point pt)
+    {
+        if (!rScan.Contains(pt)) { scanOpen = false; Invalidate(); return; }
+        if (rScanClose.Contains(pt)) { scanOpen = false; Invalidate(); return; }
+        if (rScanAdd.Contains(pt)) { if (CheckedCount() > 0) AddCands(); return; }
+        if (rScanAll.Contains(pt))
+        {
+            bool to = CheckedCount() < cands.Count;
+            foreach (var c in cands) c.On = to;
+            Invalidate(rScan);
+            return;
+        }
+        if (rScanList.Contains(pt))
+        {
+            int i = (pt.Y - rScanList.Y + scanSy) / RowH;
+            if (i >= 0 && i < cands.Count) { cands[i].On = !cands[i].On; Invalidate(rScan); }
+        }
+    }
+
+    void AddCands()
+    {
+        var added = new List<App>();
+        foreach (var c in cands)
+        {
+            if (!c.On) continue;
+            try
+            {
+                if (c.Url != null)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(c.Exe));
+                    var sb = new StringBuilder();
+                    sb.AppendLine("[InternetShortcut]");
+                    sb.AppendLine("URL=" + c.Url);
+                    if (c.IconExe != null) { sb.AppendLine("IconFile=" + c.IconExe); sb.AppendLine("IconIndex=0"); }
+                    File.WriteAllText(c.Exe, sb.ToString());
+                }
+                var n = new App();
+                n.Exe = c.Exe; n.Title = c.Name; n.Plat = c.Plat;
+                n.Added = DateTime.UtcNow.Ticks; n.Group = 0;
+                LoadImg(n);
+                apps.Add(n);
+                added.Add(n);
+            }
+            catch { }
+        }
+        scanOpen = false; cands.Clear();
+        scanMsg = added.Count + " jeu(x) ajouté(s)";
+        if (added.Count > 0) { RankAll(); Relayout(); Save(); TriggerFx(added, new Point(VW / 2, VH / 2)); }
+        else Invalidate();
+    }
+
+    void DrawScan(Graphics g)
+    {
+        if (!scanOpen || rScan.IsEmpty) return;
+        using (var b = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) g.FillRectangle(b, 0, 0, VW, VH);
+        var P = rScan;
+        using (var p = RA(P, 18))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, cands.Count == 0 ? "Détection des jeux" : "Jeux détectés (" + cands.Count + ")", fT, cText, new RectangleF(P.X + 18, P.Y + 14, P.Width - 36, 24), sfLM);
+        Txt(g, cands.Count == 0 ? "Aucun nouveau jeu trouvé." : "Coche ceux à ajouter au launcher.", fN, cSub, new RectangleF(P.X + 18, P.Y + 36, P.Width - 36, 18), sfLM);
+        var st = g.Save();
+        g.SetClip(rScanList, CombineMode.Intersect);
+        Color dk = Color.FromArgb(40, 30, 0);
+        for (int i = 0; i < cands.Count; i++)
+        {
+            int y = rScanList.Y + i * RowH - scanSy;
+            if (y + RowH < rScanList.Y || y > rScanList.Bottom) continue;
+            var c = cands[i];
+            if (i % 2 == 0)
+                using (var b = new SolidBrush(Color.FromArgb(14, tint))) g.FillRectangle(b, rScanList.X, y, rScanList.Width, RowH);
+            var cb = new Rectangle(rScanList.X + 8, y + 8, 18, 18);
+            using (var p = RA(cb, 5))
+            {
+                using (var b = new SolidBrush(c.On ? Gold : Mix(cBar, tint, 0.1f))) g.FillPath(b, p);
+                if (!c.On) using (var pen = new Pen(cBorder, 1.2f)) g.DrawPath(pen, p);
+            }
+            if (c.On)
+                using (var pen = new Pen(dk, 2.2f))
+                {
+                    pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                    g.DrawLines(pen, new PointF[] { new PointF(cb.X + 4, cb.Y + 9.5f), new PointF(cb.X + 7.5f, cb.Y + 13), new PointF(cb.X + 14, cb.Y + 5.5f) });
+                }
+            Txt(g, c.Name, fN, cText, new RectangleF(cb.Right + 10, y, rScanList.Width - 150, RowH), sfLM);
+            Txt(g, c.Plat ?? "", fS, cSub, new RectangleF(rScanList.Right - 120, y, 112, RowH), sfRM);
+        }
+        g.Restore(st);
+        if (scanMax > 0)
+        {
+            int th = Math.Max(24, rScanList.Height * rScanList.Height / (rScanList.Height + scanMax));
+            int ty = rScanList.Y + (int)((rScanList.Height - th) * (float)scanSy / scanMax);
+            using (var p = RA(new Rectangle(rScanList.Right - 2, ty, 3, th), 1))
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.3f))) g.FillPath(b, p);
+        }
+        using (var p = RA(rScanAll, 12))
+        using (var b = new SolidBrush(Mix(cBar, tint, 0.1f))) g.FillPath(b, p);
+        Txt(g, CheckedCount() < cands.Count ? "Tout cocher" : "Tout décocher", fN, cText, rScanAll, sfCM);
+        int k = CheckedCount();
+        using (var p = RA(rScanAdd, 12))
+        using (var b = new SolidBrush(k > 0 ? Gold : Mix(cBar, tint, 0.12f))) g.FillPath(b, p);
+        Txt(g, "Ajouter (" + k + ")", fB, k > 0 ? dk : cSub, rScanAdd, sfCM);
+        using (var p = RA(rScanClose, 12))
+        using (var b = new SolidBrush(Mix(cBar, tint, 0.1f))) g.FillPath(b, p);
+        Txt(g, "Fermer", fN, cText, rScanClose, sfCM);
+    }
+
+    // ================= performance monitor (only while a launched program runs) =================
+    static double TotalRamMb()
+    {
+        try
+        {
+            var m = new MEMSTAT();
+            m.dwLength = (uint)Marshal.SizeOf(typeof(MEMSTAT));
+            if (GlobalMemoryStatusEx(ref m)) return m.ullTotalPhys / 1048576.0;
+        }
+        catch { }
+        return 0;
+    }
+
+    void PerfStart(App a, Process p)
+    {
+        if (!perfOn || p == null) return;
+        try
+        {
+            var s = new PerfS();
+            s.A = a; s.P = p;
+            s.T0 = DateTime.UtcNow.Ticks;
+            s.LastCpu = p.TotalProcessorTime;
+            s.LastTick = s.T0;
+            perfs.Add(s);
+            perfShow = s;
+            perfHide.Stop();
+            if (!perfTimer.Enabled) perfTimer.Start();
+            Invalidate(Rectangle.Inflate(RectPerf(), 8, 8));
+        }
+        catch { }
+    }
+
+    Dictionary<int, double> SampleGpu()
+    {
+        if (gpuState < 0) return null;
+        try
+        {
+            if (gpuState == 0)
+            {
+                if (!PerformanceCounterCategory.Exists("GPU Engine")) { gpuState = -1; return null; }
+                gpuState = 1;
+            }
+            var all = new PerformanceCounterCategory("GPU Engine").ReadCategory();
+            var col = all["Utilization Percentage"];
+            var cur = new Dictionary<string, CounterSample>();
+            var res = new Dictionary<int, double>();
+            bool first = gpuPrev.Count == 0;
+            foreach (string inst in col.Keys)
+            {
+                var d = col[inst];
+                cur[inst] = d.Sample;
+                CounterSample pv;
+                if (first || !gpuPrev.TryGetValue(inst, out pv)) continue;
+                if (inst.IndexOf("engtype_3D", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                int pi = inst.IndexOf("pid_", StringComparison.Ordinal);
+                if (pi < 0) continue;
+                int pe = inst.IndexOf('_', pi + 4);
+                int pid;
+                if (pe < 0 || !int.TryParse(inst.Substring(pi + 4, pe - pi - 4), out pid)) continue;
+                double v = CounterSampleCalculator.ComputeCounterValue(pv, d.Sample);
+                double t;
+                res.TryGetValue(pid, out t);
+                res[pid] = t + v;
+            }
+            gpuPrev = cur;
+            return first ? null : res;
+        }
+        catch { gpuState = -1; return null; }
+    }
+
+    void PerfTick(object o, EventArgs e)
+    {
+        double tot = TotalRamMb();
+        var gpu = SampleGpu();
+        foreach (var s in perfs)
+        {
+            try
+            {
+                if (s.P.HasExited) continue;
+                s.P.Refresh();
+                double ram = s.P.WorkingSet64 / 1048576.0;
+                long now = DateTime.UtcNow.Ticks;
+                var cpuT = s.P.TotalProcessorTime;
+                double wall = Math.Max(0.001, (now - s.LastTick) / (double)TimeSpan.TicksPerSecond);
+                double cpu = Math.Max(0.0, Math.Min(100.0, (cpuT - s.LastCpu).TotalSeconds / wall / cores * 100.0));
+                s.LastCpu = cpuT; s.LastTick = now;
+                double gv = -1;
+                if (gpu != null)
+                {
+                    double v;
+                    gv = gpu.TryGetValue(s.P.Id, out v) ? Math.Min(100.0, v) : 0.0;
+                }
+                s.CurRam = ram; s.CurCpu = cpu; s.CurGpu = gv; s.TotMb = tot;
+                s.SRam += ram; s.SCpu += cpu; s.N++;
+                if (gv >= 0) { s.SGpu += gv; s.NG++; }
+                if (ram > s.RamPeak) s.RamPeak = ram;
+            }
+            catch { }
+        }
+        Invalidate(Rectangle.Inflate(RectPerf(), 8, 8));
+    }
+
+    static string Verdict(double ramPct, double cpu, double gpu, out int lvl)
+    {
+        if (ramPct > 65 || cpu > 85 || gpu > 95) { lvl = 2; return "Consommation élevée : baisse les graphismes"; }
+        if (ramPct < 4 && cpu < 8 && gpu < 8) { lvl = 0; return "Logiciel léger"; }
+        lvl = 1;
+        return "Consommation bonne";
+    }
+
+    void PerfEnd(App a)
+    {
+        PerfS s = null;
+        foreach (var x in perfs) if (x.A == a && !x.Done) { s = x; break; }
+        if (s == null) return;
+        s.Done = true;
+        perfs.Remove(s);
+        if (perfs.Count == 0) perfTimer.Stop();
+        if (s.N > 0)
+        {
+            try
+            {
+                int lvl;
+                double rp = s.TotMb > 0 ? s.SRam / s.N / s.TotMb * 100.0 : 0;
+                string v = Verdict(rp, s.SCpu / s.N, s.NG > 0 ? s.SGpu / s.NG : -1, out lvl);
+                long dur = (DateTime.UtcNow.Ticks - s.T0) / TimeSpan.TicksPerSecond;
+                string line = a.Exe.Replace('|', ' ') + "|" + s.T0 + "|" + dur + "|" + (long)(s.SRam / s.N) + "|" + (long)s.RamPeak + "|" +
+                              (long)(s.SCpu / s.N) + "|" + (s.NG > 0 ? ((long)(s.SGpu / s.NG)).ToString() : "-") + "|" + v;
+                File.AppendAllText(perfFile, line + Environment.NewLine);
+                var fi = new FileInfo(perfFile);
+                if (fi.Length > 120000)
+                {
+                    var l = File.ReadAllLines(perfFile);
+                    var keep = new List<string>();
+                    for (int i = Math.Max(0, l.Length - 400); i < l.Length; i++) keep.Add(l[i]);
+                    File.WriteAllLines(perfFile, keep.ToArray());
+                }
+            }
+            catch { }
+            perfShow = s;
+            perfHide.Stop(); perfHide.Start();
+        }
+        else if (perfShow == s) perfShow = null;
+        if (detailApp == a) { LoadPerfSum(a); Invalidate(rSide); }
+        Invalidate(Rectangle.Inflate(RectPerf(), 8, 8));
+    }
+
+    Rectangle RectPerf() { return new Rectangle(Math.Max(M, VW - sideW - M - 280), Math.Max(M, VH - M - 96), 280, 96); }
+
+    void DrawPerf(Graphics g)
+    {
+        var s = perfShow;
+        if (s == null) return;
+        var P = RectPerf();
+        using (var p = RA(P, 14))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, s.A.Label + (s.Done ? "  •  session terminée" : ""), fB, cText, new RectangleF(P.X + 14, P.Y + 8, P.Width - 28, 20), sfLM);
+        if (s.N == 0)
+        {
+            Txt(g, "Mesure en cours…", fN, cSub, new RectangleF(P.X + 14, P.Y + 34, P.Width - 28, 40), sfLM);
+            return;
+        }
+        double ram = s.Done ? s.SRam / s.N : s.CurRam;
+        double cpu = s.Done ? s.SCpu / s.N : s.CurCpu;
+        double gpu = s.NG == 0 ? -1 : (s.Done ? s.SGpu / s.NG : s.CurGpu);
+        string[] lab = { s.Done ? "RAM moy." : "RAM", s.Done ? "CPU moy." : "CPU", s.Done ? "GPU moy." : "GPU" };
+        string[] val = { ram >= 1024 ? (ram / 1024).ToString("0.0") + " Go" : ((int)ram) + " Mo", ((int)cpu) + " %", gpu < 0 ? "n/d" : ((int)gpu) + " %" };
+        float cw = (P.Width - 28) / 3f;
+        for (int i = 0; i < 3; i++)
+        {
+            Txt(g, lab[i], fS, cSub, new RectangleF(P.X + 14 + i * cw, P.Y + 32, cw, 14), sfLM);
+            Txt(g, val[i], fT, cText, new RectangleF(P.X + 14 + i * cw, P.Y + 44, cw, 22), sfLM);
+        }
+        int lvl;
+        double rp = s.TotMb > 0 ? s.SRam / s.N / s.TotMb * 100.0 : 0;
+        string v = Verdict(rp, s.SCpu / s.N, s.NG > 0 ? s.SGpu / s.NG : -1, out lvl);
+        Color vc = lvl == 2 ? Color.FromArgb(226, 100, 100) : (lvl == 0 ? Color.FromArgb(90, 200, 230) : Color.FromArgb(60, 200, 110));
+        Txt(g, v, fB, vc, new RectangleF(P.X + 14, P.Y + 70, P.Width - 28, 20), sfLM);
+    }
+
+
+    void ShowPerfHistory(App a)
+    {
+        var rows = new List<string[]>();
+        try
+        {
+            if (File.Exists(perfFile))
+                foreach (var l in File.ReadAllLines(perfFile))
+                {
+                    var p = l.Split('|');
+                    if (p.Length >= 8 && string.Equals(p[0], a.Exe.Replace('|', ' '), StringComparison.OrdinalIgnoreCase)) rows.Add(p);
+                }
+        }
+        catch { }
+        if (rows.Count == 0)
+        {
+            MessageBox.Show("Aucune session enregistrée pour « " + a.Label + " ».\n\nLe suivi (paramètres → Suivi des performances) mesure les programmes lancés depuis PLauncher. " +
+                            "Les jeux lancés via Steam ou Epic ne sont pas suivis.", "PLauncher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var f = new Form();
+        f.Text = "Historique — " + a.Label;
+        f.StartPosition = FormStartPosition.CenterParent;
+        f.ClientSize = new Size((int)(700 * ds), (int)(340 * ds));
+        try { f.Icon = FindForm().Icon; } catch { }
+        var lv = new ListView();
+        lv.Dock = DockStyle.Fill; lv.View = View.Details; lv.FullRowSelect = true; lv.GridLines = true;
+        string[] cols = { "Date", "Durée", "RAM moy.", "RAM max", "CPU moy.", "GPU moy.", "Verdict" };
+        int[] ws = { 120, 80, 80, 80, 80, 80, 200 };
+        for (int i = 0; i < cols.Length; i++) lv.Columns.Add(cols[i], (int)(ws[i] * ds));
+        for (int i = rows.Count - 1; i >= 0; i--)
+        {
+            var r = rows[i];
+            long t0, dur, ram, rmax, cpu;
+            long.TryParse(r[1], out t0); long.TryParse(r[2], out dur); long.TryParse(r[3], out ram);
+            long.TryParse(r[4], out rmax); long.TryParse(r[5], out cpu);
+            var it = new ListViewItem(new DateTime(t0, DateTimeKind.Utc).ToLocalTime().ToString("g"));
+            it.SubItems.Add(Dur(dur));
+            it.SubItems.Add(ram + " Mo");
+            it.SubItems.Add(rmax + " Mo");
+            it.SubItems.Add(cpu + " %");
+            it.SubItems.Add(r[6] == "-" ? "n/d" : r[6] + " %");
+            it.SubItems.Add(r[7]);
+            lv.Items.Add(it);
+        }
+        f.Controls.Add(lv);
+        f.ShowDialog(FindForm());
+        f.Dispose();
+    }
+}
+
+partial class Canvas
+{
+    static readonly string bgPath = Path.Combine(dir, "bg.jpg");
+    Image bgSrc;
+    Bitmap bgCache;
+    Size bgCacheSz;
+    Rectangle rBgBtn;
+    bool bgHot;
+
+    void LoadBg()
+    {
+        try
+        {
+            if (File.Exists(bgPath))
+                using (var s = File.OpenRead(bgPath))
+                using (var t = new Bitmap(s)) bgSrc = new Bitmap(t);
+        }
+        catch { }
+    }
+
+    void SetBg(string f)
+    {
+        try
+        {
+            Bitmap src;
+            using (var s = File.OpenRead(f))
+            using (var t = new Bitmap(s)) src = new Bitmap(t);
+            // keep it light: at most 1920 px wide
+            double k = Math.Min(1.0, 1920.0 / src.Width);
+            var bmp = new Bitmap(Math.Max(1, (int)(src.Width * k)), Math.Max(1, (int)(src.Height * k)));
+            using (var gr = Graphics.FromImage(bmp))
+            {
+                gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                gr.DrawImage(src, new Rectangle(0, 0, bmp.Width, bmp.Height));
+            }
+            src.Dispose();
+            var enc = ImageCodecInfo.GetImageEncoders();
+            ImageCodecInfo jpg = null;
+            foreach (var c in enc) if (c.MimeType == "image/jpeg") jpg = c;
+            using (var ep = new EncoderParameters(1))
+            {
+                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 85L);
+                if (jpg != null) bmp.Save(bgPath, jpg, ep); else bmp.Save(bgPath, ImageFormat.Jpeg);
+            }
+            if (bgSrc != null) bgSrc.Dispose();
+            bgSrc = bmp;
+            BuildBgCache();
+            Invalidate();
+        }
+        catch { }
+    }
+
+    void RemoveBg()
+    {
+        try { File.Delete(bgPath); } catch { }
+        if (bgSrc != null) { bgSrc.Dispose(); bgSrc = null; }
+        if (bgCache != null) { bgCache.Dispose(); bgCache = null; }
+        bgCacheSz = Size.Empty;
+        Invalidate();
+    }
+
+    void PickBg()
+    {
+        using (var d = new OpenFileDialog())
+        {
+            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif|Tous les fichiers|*.*";
+            d.Title = "Image de fond";
+            if (d.ShowDialog() == DialogResult.OK) SetBg(d.FileName);
+        }
+    }
+
+    void BgMenu()
+    {
+        var m = new ContextMenuStrip();
+        m.Items.Add("Choisir une image de fond…", null, (s, x) => PickBg());
+        if (bgSrc != null) m.Items.Add("Retirer l'image de fond", null, (s, x) => RemoveBg());
+        m.Show(this, new Point((int)(rBgBtn.X * ds), (int)(rBgBtn.Bottom * ds) + 4));
+    }
+
+    // image scaled once to the content area (cover), so painting is a single 1:1 blit
+    void BuildBgCache()
+    {
+        if (bgSrc == null) return;
+        int w = VW - sideW, h = VH - navH;
+        if (w < 10 || h < 10) return;
+        if (bgCache != null && bgCacheSz.Width == w && bgCacheSz.Height == h) return;
+        if (bgCache != null) bgCache.Dispose();
+        bgCache = new Bitmap(w, h);
+        bgCacheSz = new Size(w, h);
+        double sc = Math.Max(w / (double)bgSrc.Width, h / (double)bgSrc.Height);
+        int sw = (int)Math.Round(w / sc), sh = (int)Math.Round(h / sc);
+        using (var g = Graphics.FromImage(bgCache))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(bgSrc, new Rectangle(0, 0, w, h),
+                        new Rectangle((bgSrc.Width - sw) / 2, (bgSrc.Height - sh) / 2, sw, sh), GraphicsUnit.Pixel);
+        }
+    }
+
+    void DrawBg(Graphics g, Rectangle clip)
+    {
+        if (bgCache == null) return;
+        var area = new Rectangle(0, navH, bgCacheSz.Width, bgCacheSz.Height);
+        if (!area.IntersectsWith(clip)) return;
+        g.DrawImage(bgCache, area.X, area.Y, area.Width, area.Height);
+        using (var b = new SolidBrush(dark ? Color.FromArgb(150, 12, 12, 12) : Color.FromArgb(170, 255, 255, 255))) g.FillRectangle(b, area);
+    }
+
+    void DrawBgBtn(Graphics g)
+    {
+        if (rBgBtn.IsEmpty) return;
+        bool on = btnHover == 14 || bgHot;
+        using (var p = RA(rBgBtn, 4))
+        {
+            using (var b = new SolidBrush(on ? Color.FromArgb(60, Gold) : Color.FromArgb(bgSrc != null ? 215 : 255, cBar))) g.FillPath(b, p);
+            using (var pen = new Pen(on || bgSrc != null ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Color c = on || bgSrc != null ? Gold : cSub;
+        float cx = rBgBtn.X + rBgBtn.Width / 2f, cy = rBgBtn.Y + rBgBtn.Height / 2f;
+        using (var pen = new Pen(c, 1.6f))
+        {
+            pen.LineJoin = LineJoin.Round;
+            g.DrawRectangle(pen, cx - 9, cy - 7, 18, 14);
+            g.DrawLines(pen, new PointF[] { new PointF(cx - 9, cy + 5), new PointF(cx - 3, cy - 1), new PointF(cx + 1, cy + 3), new PointF(cx + 4, cy), new PointF(cx + 9, cy + 5) });
+        }
+        using (var b = new SolidBrush(c)) g.FillEllipse(b, cx + 3, cy - 5, 4, 4);
+    }
+}
+
+class HomeSec
+{
+    public string Title;
+    public int Y;
+}
+
+class PlatCard
+{
+    public string Name;
+    public Rectangle R;
+    public List<App> Apps = new List<App>();
+    public long Last, Sec;
+    public int Favs;
+    public bool IsTag;
+}
+
+partial class Canvas
+{
+    const int ML = 24;
+    int tab, navH = 56, sideW, sideSy, sideMax, visCount;
+    Rectangle rSide, rTabHome, rTabLib, rLogo, rAvatar, rFilter, rSwDark, sArt;
+    int sTitleY, sPlayY, sStatsY, sVerdictY;
+    List<HomeSec> homeSecs = new List<HomeSec>();
+    List<PlatCard> homePlats = new List<PlatCard>();
+    PlatCard hovPlat;
+    Font fH, fM;
+    Color cField;
+
+    // profile
+    static readonly string avatarPath = Path.Combine(dir, "avatar.png");
+    Image avatar;
+    bool profOpen, avHot;
+    long created;
+    Rectangle rProf;
+    double pTotal, pDaily, pRam, pCpu, pGpu = -1;
+    int pGames, pFavN, pSess;
+    List<App> pTop = new List<App>(), pFavs = new List<App>();
+
+    void InitFonts()
+    {
+        fH = new Font(fam, 22f, FontStyle.Bold, GraphicsUnit.Pixel);
+        fM = new Font(fam, 18f, FontStyle.Bold, GraphicsUnit.Pixel);
+        try
+        {
+            if (File.Exists(avatarPath))
+                using (var s = File.OpenRead(avatarPath))
+                using (var t = new Bitmap(s)) avatar = new Bitmap(t);
+        }
+        catch { }
+    }
+
+    // ================= helpers =================
+    App LastPlayed()
+    {
+        App best = null;
+        foreach (var a in apps) if (best == null || a.LastRun > best.LastRun) best = a;
+        return best;
+    }
+
+    void SetSel(App a)
+    {
+        if (detailApp == a) return;
+        detailApp = a;
+        sideSy = 0;
+        if (a != null) { EnsureInfo(a); LoadPerfSum(a); }
+        numT = 0f; Kick();
+        Invalidate(rSide);
+    }
+
+    void ShowDetail(App a) { SetSel(a); }
+
+    void SetTab(int t)
+    {
+        if (tab == t) return;
+        tab = t; sy = 0; hovPlat = null;
+        Relayout();
+    }
+
+    void GoLibrary()
+    {
+        if (Filtering())
+        {
+            favOnly = false; platF = null; tagF = null;
+            if (srchBox != null && srchBox.Text.Length > 0) srchBox.Text = "";
+        }
+        SetTab(1);
+    }
+
+    void OpenPlat(PlatCard c)
+    {
+        favOnly = false;
+        if (srchBox != null && srchBox.Text.Length > 0) srchBox.Text = "";
+        if (c.IsTag) { platF = null; tagF = c.Name; }
+        else { tagF = null; platF = c.Name == "*" ? null : c.Name; }
+        tab = 1; sy = 0; hovPlat = null;
+        Relayout();
+    }
+
+    PlatCard HitPlat(Point p)
+    {
+        if (tab != 0) return null;
+        if (scroll && !rView.Contains(p)) return null;
+        var q = new Point(p.X, p.Y + sy);
+        foreach (var c in homePlats) if (c.R.Contains(q)) return c;
+        return null;
+    }
+
+    Rectangle CheckRect(App a) { return new Rectangle(a.Rect.X + 11, a.Rect.Y + 5, 22, 22); }
+
+    bool SideHot(Point pt)
+    {
+        return detailApp != null && rSide.Contains(pt) &&
+               (rDetPlay.Contains(pt) || rDetFav.Contains(pt) || rDetPlL.Contains(pt) || rDetPlR.Contains(pt) || SideExtraHot(pt));
+    }
+
+    static string DisplayPlat(string n)
+    {
+        if (n == "*") return "Tous les jeux";
+        if (n == "-") return "Sans plateforme";
+        return n;
+    }
+
+    static Color PlatCol(string n)
+    {
+        switch (n)
+        {
+            case "Steam": return Color.FromArgb(27, 70, 110);
+            case "Epic Games": return Color.FromArgb(62, 62, 70);
+            case "GOG": return Color.FromArgb(110, 50, 140);
+            case "Minecraft": return Color.FromArgb(70, 120, 50);
+            case "CurseForge": return Color.FromArgb(190, 80, 30);
+            case "Xbox": return Color.FromArgb(16, 110, 16);
+            case "EA": return Color.FromArgb(180, 50, 60);
+            case "Ubisoft": return Color.FromArgb(20, 90, 200);
+            case "Battle.net": return Color.FromArgb(0, 120, 190);
+            case "PC": return Color.FromArgb(80, 80, 110);
+            default: return Color.FromArgb(90, 90, 90);
+        }
+    }
+
+    static string Hours(double sec) { return (sec / 3600.0).ToString("0.#") + " h"; }
+
+    // ================= layout =================
+    void Relayout()
+    {
+        tagCache = null;
+        if (detailApp != null && !apps.Contains(detailApp)) detailApp = null;
+        if (detailApp == null && apps.Count > 0) SetSel(LastPlayed());
+        palGrp = null;
+        int W = VW, H = VH;
+        sideW = Math.Max(240, Math.Min(360, (int)(W * 0.32f)));
+        rMenu = new Rectangle(0, 0, W, navH);
+        rSide = new Rectangle(W - sideW, navH, sideW, Math.Max(0, H - navH));
+        int mainW = W - sideW;
+        int availW = Math.Max(10, mainW - 2 * ML);
+        int bsz = 40, y = (navH - BtnH) / 2;
+        rGear = new Rectangle(W - 14 - bsz, y, bsz, BtnH);
+        rAvatar = new Rectangle(rGear.X - 10 - 34, (navH - 34) / 2, 34, 34);
+        rBin = new Rectangle(rAvatar.X - 12 - 44, y, 44, BtnH);
+        rLink = new Rectangle(rBin.X - 4 - bsz, y, bsz, BtnH);
+        rRoul = new Rectangle(rLink.X - 4 - bsz, y, bsz, BtnH);
+        rHub = new Rectangle(rRoul.X - 4 - bsz, y, bsz, BtnH);
+        rDark = Rectangle.Empty; rInfo = Rectangle.Empty; rDel = Rectangle.Empty; rPanel = Rectangle.Empty;
+        LayoutNav();
+
+        int top;
+        if (tab == 1)
+        {
+            int fy = navH + 16;
+            rFavF = new Rectangle(ML, fy, 108, 30);
+            rPlatF = new Rectangle(rFavF.Right + 10, fy, 180, 30);
+            rPlatL = new Rectangle(rPlatF.X, fy, 28, 30);
+            rPlatR = new Rectangle(rPlatF.Right - 28, fy, 28, 30);
+            bool hasTags = UsedTags().Count > 0 || tagF != null;
+            bool two = hasTags && availW < 600;
+            if (!hasTags) { rTagF = Rectangle.Empty; rTagL = Rectangle.Empty; rTagR = Rectangle.Empty; }
+            else
+            {
+                rTagF = two ? new Rectangle(ML, fy + 38, 190, 30) : new Rectangle(rPlatF.Right + 10, fy, 190, 30);
+                rTagL = new Rectangle(rTagF.X, rTagF.Y, 28, 30);
+                rTagR = new Rectangle(rTagF.Right - 28, rTagF.Y, 28, 30);
+            }
+            rFilter = new Rectangle(ML - 6, fy - 6, availW + 12, two ? 80 : 42);
+            top = fy + 30 + 16 + (two ? 38 : 0);
+        }
+        else
+        {
+            rFavF = Rectangle.Empty; rPlatF = Rectangle.Empty; rPlatL = Rectangle.Empty; rPlatR = Rectangle.Empty; rFilter = Rectangle.Empty;
+            rTagF = Rectangle.Empty; rTagL = Rectangle.Empty; rTagR = Rectangle.Empty;
+            top = navH + 10;
+        }
+        cols = Math.Max(1, (availW - 2 * Pad) / CW);
+        foreach (var gp in groups)
+        {
+            foreach (var p in gp.Paths) p.Dispose();
+            gp.Paths.Clear();
+        }
+        visCount = 0;
+        int totalH = tab == 1 ? LayoutLibrary(top, availW) : LayoutHome(top, availW);
+        int avail = H - top - M;
+        scroll = totalH > avail && avail > 80;
+        maxSy = scroll ? totalH - avail : 0;
+        sy = Math.Max(0, Math.Min(sy, maxSy));
+        rView = scroll ? new Rectangle(0, top, mainW, avail) : Rectangle.Empty;
+        rBgBtn = new Rectangle(mainW - ML - 34, navH + 16, 34, 30);
+        BuildBgCache();
+        SideLayout();
+        if (binOpen && !TrashOn()) binOpen = false;
+        LayoutBinPop();
+        LayoutSet();
+        LayoutLink();
+        LayoutProf();
+        LayoutHub();
+        Invalidate();
+    }
+
+    void LayoutNav()
+    {
+        rLogo = new Rectangle(18, (navH - 28) / 2, 28, 28);
+        rTabHome = new Rectangle(58, 0, 86, navH);
+        rTabLib = new Rectangle(rTabHome.Right, 0, 128, navH);
+        int sx = rTabLib.Right + 16;
+        int sw = Math.Max(110, Math.Min(460, rHub.X - 16 - sx));
+        rSrchField = new Rectangle(sx, (navH - 34) / 2, sw, 34);
+        rSearch = rSrchField;
+        if (srchBox != null)
+        {
+            srchBox.Left = (int)((rSrchField.X + 12) * ds);
+            srchBox.Width = (int)Math.Max(10, (rSrchField.Width - 46) * ds);
+            srchBox.Top = (int)(rSrchField.Y * ds + (rSrchField.Height * ds - srchBox.Height) / 2f);
+        }
+    }
+
+    int LayoutLibrary(int top, int availW)
+    {
+        int cx = ML, cy = top, rowH = 0;
+        foreach (var gp in groups)
+        {
+            var list = new List<App>();
+            foreach (var a in apps) if (a.Group == gp.Id) { if (Vis(a)) list.Add(a); else a.Rect = Rectangle.Empty; }
+            if (sortPlay) SortPlay(list);
+            if (list.Count == 0 && gp.Id != 0 && Filtering())
+            {
+                gp.Count = 0; gp.Bounds = new Rectangle(-10000, -10000, 0, 0); gp.Brush = gp.Bounds;
+                continue;
+            }
+            int n = list.Count;
+            visCount += n;
+            gp.Count = n;
+            int rows = n == 0 ? 0 : (n + cols - 1) / cols;
+            int bh = n == 0 ? 100 : rows * CH + 2 * Pad;
+            int bwid = n == 0 ? Math.Max(80, Math.Min(availW, 260)) : Math.Min(n, cols) * CW + 2 * Pad;
+            if (cx > ML && cx + bwid > ML + availW) { cx = ML; cy += rowH + 14; rowH = 0; }
+            int ox = cx, oy = cy;
+            for (int i = 0; i < n; i++)
+                list[i].Rect = new Rectangle(ox + Pad + (i % cols) * CW, oy + Pad + (i / cols) * CH, CW, CH);
+            if (n == 0) gp.Paths.Add(RA(new Rectangle(ox, oy, bwid, bh), BR));
+            else
+            {
+                for (int k = 0; k < rows; k++)
+                {
+                    int cnt = k < rows - 1 ? cols : n - cols * (rows - 1);
+                    int nxt = k < rows - 1 ? (k + 1 < rows - 1 ? cols : n - cols * (rows - 1)) : 0;
+                    int y0 = k == 0 ? oy : oy + Pad + k * CH;
+                    int y1 = k == rows - 1 ? oy + Pad + (k + 1) * CH + Pad : oy + Pad + (k + 1) * CH + 2;
+                    var rc = new Rectangle(ox, y0, cnt * CW + 2 * Pad, y1 - y0);
+                    gp.Paths.Add(RR(rc, BR, k == 0, k == 0, k == rows - 1 || nxt < cnt, k == rows - 1));
+                }
+            }
+            gp.Bounds = new Rectangle(ox, oy, bwid, bh);
+            gp.Brush = new Rectangle(ox + bwid - 36, oy + 6, 22, 22);
+            cx += bwid + 14;
+            rowH = Math.Max(rowH, bh);
+        }
+        return cy + rowH - top + 8;
+    }
+
+    static void StatCard(PlatCard c)
+    {
+        c.Apps.Sort(delegate(App x, App y)
+        {
+            int r = y.PlaySec.CompareTo(x.PlaySec);
+            if (r == 0) r = y.Launches.CompareTo(x.Launches);
+            return r;
+        });
+        foreach (var a in c.Apps)
+        {
+            if (a.LastRun > c.Last) c.Last = a.LastRun;
+            if (a.Fav) c.Favs++;
+            c.Sec += a.PlaySec;
+        }
+    }
+
+    int LayoutHome(int top, int availW)
+    {
+        foreach (var gp in groups)
+        {
+            gp.Count = 0; gp.Bounds = new Rectangle(-10000, -10000, 0, 0); gp.Brush = gp.Bounds;
+        }
+        foreach (var a in apps) a.Rect = Rectangle.Empty;
+        homeSecs.Clear(); homePlats.Clear();
+        int y = top + 6;
+        if (apps.Count == 0) return 240;
+
+        const int cw = 150, gap = 20;
+        var map = new Dictionary<string, PlatCard>();
+        var all = new PlatCard();
+        all.Name = "*";
+        foreach (var a in apps)
+        {
+            string k = a.Plat ?? "-";
+            PlatCard c;
+            if (!map.TryGetValue(k, out c)) { c = new PlatCard(); c.Name = k; map[k] = c; }
+            c.Apps.Add(a);
+            all.Apps.Add(a);
+        }
+        var list = new List<PlatCard>(map.Values);
+        foreach (var c in list) StatCard(c);
+        StatCard(all);
+        list.Sort(delegate(PlatCard p, PlatCard q)
+        {
+            int r = q.Last.CompareTo(p.Last);
+            if (r == 0) r = q.Favs.CompareTo(p.Favs);
+            if (r == 0) r = q.Apps.Count.CompareTo(p.Apps.Count);
+            return r;
+        });
+        list.Insert(0, all);
+
+        var h1 = new HomeSec();
+        h1.Title = "Plateformes"; h1.Y = y;
+        homeSecs.Add(h1);
+        y += 44;
+        int perRow = Math.Max(1, (availW + gap) / (cw + gap));
+        for (int i = 0; i < list.Count; i++)
+        {
+            list[i].R = new Rectangle(ML + (i % perRow) * (cw + gap), y + (i / perRow) * (cw + 62), cw, cw + 52);
+            homePlats.Add(list[i]);
+        }
+        int prow = (list.Count + perRow - 1) / perRow;
+        y += prow * (cw + 62) + 14;
+        y = HomeCollections(y, cw, gap, perRow);
+
+        int n2 = Math.Max(1, Math.Min(8, availW / CW));
+        var used = new Dictionary<App, bool>();
+        var recent = new List<App>();
+        foreach (var a in apps) if (a.LastRun > 0) recent.Add(a);
+        recent.Sort((p, q) => q.LastRun.CompareTo(p.LastRun));
+        var favs = new List<App>();
+        foreach (var a in apps) if (a.Fav) favs.Add(a);
+        favs.Sort((p, q) => q.LastRun.CompareTo(p.LastRun));
+        var topp = new List<App>();
+        foreach (var a in apps) if (a.PlaySec > 0) topp.Add(a);
+        topp.Sort((p, q) => q.PlaySec.CompareTo(p.PlaySec));
+        string[] titles = { "Récemment joués", "Favoris", "Les plus joués" };
+        var rowsL = new List<List<App>>();
+        rowsL.Add(recent); rowsL.Add(favs); rowsL.Add(topp);
+        for (int r = 0; r < 3; r++)
+        {
+            var take = new List<App>();
+            foreach (var a in rowsL[r])
+            {
+                if (take.Count >= n2) break;
+                if (used.ContainsKey(a)) continue;
+                take.Add(a);
+                used[a] = true;
+            }
+            if (take.Count == 0) continue;
+            var hs = new HomeSec();
+            hs.Title = titles[r]; hs.Y = y;
+            homeSecs.Add(hs);
+            y += 44;
+            for (int i = 0; i < take.Count; i++) take[i].Rect = new Rectangle(ML + i * CW, y, CW, CH);
+            y += CH + 18;
+        }
+        return y - top + 10;
+    }
+
+    // ================= nav bar =================
+    void DrawMenu(Graphics g)
+    {
+        using (var b = new SolidBrush(cBar)) g.FillRectangle(b, rMenu);
+        using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, 0, rMenu.Bottom - 1, rMenu.Right, rMenu.Bottom - 1);
+        if (logo != null) g.DrawImage(logo, rLogo);
+        DrawTab(g, rTabHome, "Accueil", tab == 0, btnHover == 11);
+        DrawTab(g, rTabLib, "Bibliothèque", tab == 1, btnHover == 12);
+        DrawSearch(g);
+        DrawTrashBtn(g);
+        DrawRoul(g);
+        DrawHubBtn(g);
+        if (btnHover == 7 || linkOpen)
+            using (var p = RA(rLink, 4))
+            using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+        DrawGlobe(g, rLink.X + rLink.Width / 2f, rLink.Y + rLink.Height / 2f, linkOpen ? Gold : cSub);
+        DrawAvatar(g, rAvatar);
+        using (var pen = new Pen(btnHover == 13 || profOpen || avHot ? Gold : Color.FromArgb(70, tint), btnHover == 13 || profOpen || avHot ? 2f : 1f))
+            g.DrawEllipse(pen, rAvatar.X, rAvatar.Y, rAvatar.Width - 1, rAvatar.Height - 1);
+        if (btnHover == 5 || setOpen)
+            using (var p = RA(rGear, 4))
+            using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+        DrawGear(g, rGear.X + rGear.Width / 2f, rGear.Y + rGear.Height / 2f, setOpen ? Gold : cSub);
+    }
+
+    void DrawTab(Graphics g, Rectangle r, string text, bool on, bool hot)
+    {
+        Txt(g, text, fT, on || hot ? cText : cSub, r, sfCM);
+        if (on)
+        {
+            var sz = g.MeasureString(text, fT);
+            using (var b = new SolidBrush(Gold)) g.FillRectangle(b, r.X + (r.Width - sz.Width) / 2f + 2, r.Bottom - 3, Math.Max(10f, sz.Width - 4), 3);
+        }
+    }
+
+    void DrawAvatar(Graphics g, Rectangle r)
+    {
+        if (avatar != null)
+        {
+            var st = g.Save();
+            using (var gp = new GraphicsPath())
+            {
+                gp.AddEllipse(r);
+                g.SetClip(gp, CombineMode.Intersect);
+            }
+            g.DrawImage(avatar, r);
+            g.Restore(st);
+        }
+        else
+        {
+            using (var b = new SolidBrush(Gold)) g.FillEllipse(b, r);
+            string u = Environment.UserName;
+            Txt(g, string.IsNullOrEmpty(u) ? "?" : u.Substring(0, 1).ToUpperInvariant(), fB, Color.FromArgb(40, 30, 0), r, sfCM);
+        }
+    }
+
+    void DrawSearch(Graphics g)
+    {
+        using (var p = RA(rSrchField, 4))
+        {
+            using (var b = new SolidBrush(cField)) g.FillPath(b, p);
+            if (srchBox != null && srchBox.Focused)
+                using (var pen = new Pen(Gold, 1.5f)) g.DrawPath(pen, p);
+        }
+        float mx = rSrchField.Right - 22, my = rSrchField.Y + 17;
+        using (var pen = new Pen(cSub, 1.8f))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            g.DrawEllipse(pen, mx - 6, my - 7, 11, 11);
+            g.DrawLine(pen, mx + 3, my + 2, mx + 7, my + 6);
+        }
+    }
+
+    // ================= library filter row =================
+    void DrawFilter(Graphics g)
+    {
+        if (tab != 1 || rFavF.IsEmpty) return;
+        using (var p = RA(rFavF, 4))
+        {
+            using (var b = new SolidBrush(favOnly ? Color.FromArgb(46, Gold) : cBub)) g.FillPath(b, p);
+            if (btnHover == 8) using (var b = new SolidBrush(Color.FromArgb(24, tint))) g.FillPath(b, p);
+            using (var pen = new Pen(favOnly ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        DrawStar(g, rFavF.X + 18, rFavF.Y + 15.5f, 8f, favOnly ? Gold : cSub, favOnly);
+        Txt(g, "Favoris", fN, favOnly ? Gold : cText, new RectangleF(rFavF.X + 32, rFavF.Y, rFavF.Width - 36, rFavF.Height), sfLM);
+        using (var p = RA(rPlatF, 4))
+        {
+            using (var b = new SolidBrush(platF != null ? Color.FromArgb(46, Gold) : cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(platF != null ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        float at = platTimer != null && platTimer.Enabled ? Math.Min(1f, (Environment.TickCount - platT0) / 220f) : 1f;
+        float nudge = (float)Math.Sin(at * Math.PI) * 4f;
+        for (int k = 0; k < 2; k++)
+        {
+            var ar = k == 0 ? rPlatL : rPlatR;
+            if (btnHover == 9 + k)
+                using (var p = RA(Rectangle.Inflate(ar, -2, -3), 3))
+                using (var b = new SolidBrush(Color.FromArgb(34, tint))) g.FillPath(b, p);
+            float cx = ar.X + ar.Width / 2f + (platDir == (k == 0 ? -1 : 1) ? (k == 0 ? -1 : 1) * nudge : 0f);
+            float cy = ar.Y + ar.Height / 2f, dx = k == 0 ? -1f : 1f;
+            using (var pen = new Pen(btnHover == 9 + k ? Gold : cSub, 2f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, new PointF[] { new PointF(cx - dx * 3f, cy - 6f), new PointF(cx + dx * 3f, cy), new PointF(cx - dx * 3f, cy + 6f) });
+            }
+        }
+        var rt = new RectangleF(rPlatF.X + 28, rPlatF.Y, rPlatF.Width - 56, rPlatF.Height);
+        Color tc = platF != null ? Gold : cSub;
+        string cur = platF == null ? "Toutes" : DisplayPlat(platF);
+        if (at < 1f && platOld != null)
+        {
+            float e = 1f - (1f - at) * (1f - at);
+            var st = g.Save();
+            g.SetClip(rt, CombineMode.Intersect);
+            Txt(g, platOld, fB, Color.FromArgb(Al(255 * (1f - e)), tc), new RectangleF(rt.X - platDir * e * rt.Width, rt.Y, rt.Width, rt.Height), sfCM);
+            Txt(g, cur, fB, Color.FromArgb(Al(255 * e), tc), new RectangleF(rt.X + platDir * (1f - e) * rt.Width, rt.Y, rt.Width, rt.Height), sfCM);
+            g.Restore(st);
+        }
+        else Txt(g, cur, fB, tc, rt, sfCM);
+        DrawCount(g);
+    }
+
+    // ================= home =================
+    void DrawHome(Graphics g, Rectangle clip)
+    {
+        var st = g.Save();
+        if (scroll) g.SetClip(rView, CombineMode.Intersect);
+        g.TranslateTransform(0, -sy);
+        int mw = VW - sideW - 2 * ML;
+        if (apps.Count == 0)
+        {
+            Txt(g, "Ta bibliothèque est vide", fH, cText, new RectangleF(ML, navH + 50, mw, 34), sfLM);
+            Txt(g, "Glisse des jeux ou des raccourcis ici, ou lance la recherche automatique dans les paramètres.", fN, cSub,
+                new RectangleF(ML, navH + 92, mw, 44), sfLW);
+            g.Restore(st);
+            return;
+        }
+        foreach (var s in homeSecs) Txt(g, s.Title, fH, cText, new RectangleF(ML, s.Y, 520, 34), sfLM);
+        foreach (var c in homePlats) DrawPlatCard(g, c);
+        foreach (var a in apps)
+            if (!a.Rect.IsEmpty && !a.Lift && Rectangle.Inflate(Scr(a.Rect), 14, 14).IntersectsWith(clip)) DrawTile(g, a, a.Rect.Location);
+        g.Restore(st);
+    }
+
+    void DrawPlatCard(Graphics g, PlatCard c)
+    {
+        var R = c.R;
+        var art = new Rectangle(R.X, R.Y, R.Width, R.Width);
+        bool hot = hovPlat == c;
+        Color bc = c.Name == "*" ? (dark ? Color.FromArgb(70, 60, 30) : Color.FromArgb(226, 212, 160)) : (c.IsTag ? TagCol(c.Name) : PlatCol(c.Name));
+        using (var p = RA(art, 4))
+        {
+            Sh(g, p);
+            using (var br = new LinearGradientBrush(art, Mix(bc, Color.White, hot ? 0.2f : 0.07f), Mix(bc, Color.Black, 0.38f), 55f)) g.FillPath(br, p);
+        }
+        int n = Math.Min(4, c.Apps.Count);
+        if (n == 1)
+        {
+            if (c.Apps[0].Img != null) g.DrawImage(c.Apps[0].Img, new Rectangle(art.X + (art.Width - 96) / 2, art.Y + (art.Width - 96) / 2, 96, 96));
+        }
+        else
+        {
+            int cell = (art.Width - 36) / 2;
+            for (int i = 0; i < n; i++)
+                if (c.Apps[i].Img != null)
+                    g.DrawImage(c.Apps[i].Img, new Rectangle(art.X + 12 + (i % 2) * (cell + 12), art.Y + 12 + (i / 2) * (cell + 12), cell, cell));
+        }
+        if (hot)
+            using (var p = RA(art, 4))
+            using (var pen = new Pen(Gold, 2f)) g.DrawPath(pen, p);
+        Txt(g, DisplayPlat(c.Name), fB, cText, new RectangleF(R.X, art.Bottom + 8, R.Width, 20), sfLM);
+        Txt(g, c.Apps.Count + (c.Apps.Count > 1 ? " jeux" : " jeu") + "  •  " + Dur(c.Sec), fS, cSub, new RectangleF(R.X, art.Bottom + 28, R.Width, 18), sfLM);
+    }
+
+    // ================= right side bar =================
+    void SideLayout()
+    {
+        var S = rSide;
+        if (S.Width <= 0) return;
+        int pad = 20;
+        int artS = Math.Max(110, Math.Min(S.Width - 2 * pad, Math.Min(260, S.Height / 3 + 40)));
+        int y = S.Y + pad - sideSy;
+        sArt = new Rectangle(S.X + (S.Width - artS) / 2, y, artS, artS);
+        y += artS + 14;
+        sTitleY = y; y += 30 + 20 + 8;
+        sPlayY = y;
+        rDetPlay = new Rectangle(S.X + pad, y, S.Width - 2 * pad - 76, 48);
+        y += 56 + 12;
+        rDetFav = new Rectangle(S.X + pad, y, 96, 30);
+        int px = rDetFav.Right + 8;
+        int pw = Math.Max(96, S.Right - pad - px);
+        rDetPlL = new Rectangle(px, y, 26, 30);
+        rDetPlR = new Rectangle(px + pw - 26, y, 26, 30);
+        y += 30 + 18;
+        sStatsY = y; y += 5 * 40 + 6;
+        sVerdictY = y; y += 44;
+        y = SideLayoutExtra(y);
+        sideMax = Math.Max(0, y + sideSy - S.Y - S.Height);
+        if (sideSy > sideMax) { sideSy = sideMax; SideLayout(); }
+    }
+
+    void DrawSide(Graphics g)
+    {
+        var S = rSide;
+        if (S.Width <= 0) return;
+        using (var b = new SolidBrush(cBar)) g.FillRectangle(b, S);
+        using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, S.X, S.Y, S.X, S.Bottom);
+        var a = detailApp;
+        if (a == null)
+        {
+            Txt(g, "Aucun jeu sélectionné", fN, cSub, S, sfCM);
+            return;
+        }
+        SideLayout();
+        var st = g.Save();
+        g.SetClip(S, CombineMode.Intersect);
+        Color dk = Color.FromArgb(40, 30, 0);
+        int pad = 20;
+        using (var p = RA(sArt, 4))
+        {
+            using (var b = new SolidBrush(cTile)) g.FillPath(b, p);
+            DrawImgTile(g, a.Img, sArt, p);
+        }
+        bool tag = a.Runs > 0 || a == chosen;
+        Txt(g, a.Label, fM, cText, new RectangleF(S.X + pad, sTitleY, S.Width - 2 * pad - (tag ? 96 : 0), 30), sfLM);
+        if (a.Runs > 0) Txt(g, "● En cours", fB, Color.FromArgb(60, 200, 110), new RectangleF(S.Right - pad - 96, sTitleY, 96, 30), sfRM);
+        else if (a == chosen) Txt(g, "Suggestion", fB, Gold, new RectangleF(S.Right - pad - 96, sTitleY, 96, 30), sfRM);
+        Txt(g, (a.Plat != null ? DisplayPlat(a.Plat) + (string.IsNullOrEmpty(a.Sub) ? "" : "  •  ") : "") + (a.Sub ?? ""), fS, cSub,
+            new RectangleF(S.X + pad, sTitleY + 30, S.Width - 2 * pad, 18), sfLM);
+
+        using (var p = RA(rDetPlay, 4))
+        using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+        using (var b = new SolidBrush(dk))
+            g.FillPolygon(b, new PointF[] { new PointF(rDetPlay.X + 26, rDetPlay.Y + 14), new PointF(rDetPlay.X + 26, rDetPlay.Y + 34), new PointF(rDetPlay.X + 42, rDetPlay.Y + 24) });
+        Txt(g, a.Runs > 0 ? "EN COURS" : "JOUER", fT, dk, new RectangleF(rDetPlay.X + 36, rDetPlay.Y, rDetPlay.Width - 36, rDetPlay.Height), sfCM);
+        DrawRank(g, a, S.Right - pad - 34, sPlayY + 22);
+        Txt(g, "rang sur " + apps.Count, fS, cSub, new RectangleF(S.Right - pad - 76, sPlayY + 42, 76, 14), sfCM);
+
+        using (var p = RA(rDetFav, 4))
+        {
+            using (var b = new SolidBrush(a.Fav ? Color.FromArgb(46, Gold) : cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(a.Fav ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        DrawStar(g, rDetFav.X + 17, rDetFav.Y + 15.5f, 7.5f, a.Fav ? Gold : cSub, a.Fav);
+        Txt(g, "Favori", fN, a.Fav ? Gold : cText, new RectangleF(rDetFav.X + 30, rDetFav.Y, rDetFav.Width - 30, rDetFav.Height), sfLM);
+        var rp = Rectangle.Union(rDetPlL, rDetPlR);
+        using (var p = RA(rp, 4))
+        {
+            using (var b = new SolidBrush(cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        for (int k = 0; k < 2; k++)
+        {
+            var ar = k == 0 ? rDetPlL : rDetPlR;
+            float cx = ar.X + ar.Width / 2f, cy = ar.Y + ar.Height / 2f, dx = k == 0 ? -1f : 1f;
+            using (var pen = new Pen(cSub, 2f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, new PointF[] { new PointF(cx - dx * 3f, cy - 5f), new PointF(cx + dx * 3f, cy), new PointF(cx - dx * 3f, cy + 5f) });
+            }
+        }
+        Txt(g, a.Plat ?? "Aucune plateforme", fN, a.Plat != null ? Gold : cSub, new RectangleF(rDetPlL.Right, rp.Y, rp.Width - 52, rp.Height), sfCM);
+
+        bool has = dSess > 0;
+        string[] lab = { "Temps de jeu", "Lancements", "Dernier lancement", "Premier lancement", "RAM moyenne", "RAM max", "CPU moyen", "GPU moyen", "Taille", "Modifié le" };
+        string[] val =
+        {
+            Dur(a.PlaySec), a.Launches.ToString(), Ago(a.LastRun),
+            a.FirstRun == 0 ? "—" : new DateTime(a.FirstRun, DateTimeKind.Utc).ToLocalTime().ToString("d"),
+            has ? Mb(dRamAvg) : "—", has ? Mb(dRamMax) : "—",
+            has ? ((int)dCpu) + " %" : "—", has && dGpu >= 0 ? ((int)dGpu) + " %" : "—",
+            Sz(a.Size), a.Mod.Year > 1601 ? a.Mod.ToString("d") : "—"
+        };
+        float cw = (S.Width - 2 * pad) / 2f;
+        for (int i = 0; i < 10; i++)
+        {
+            float x = S.X + pad + (i % 2) * cw, y = sStatsY + (i / 2) * 40;
+            Txt(g, lab[i], fS, cSub, new RectangleF(x, y, cw - 6, 16), sfLM);
+            Txt(g, val[i], fB, cText, new RectangleF(x, y + 16, cw - 6, 18), sfLM);
+        }
+        if (!has)
+            Txt(g, "Lance le programme depuis PLauncher pour mesurer ses performances.", fS, cSub,
+                new RectangleF(S.X + pad, sVerdictY, S.Width - 2 * pad, 34), sfLW);
+        else
+        {
+            int lvl;
+            string v = Verdict(dTot > 0 ? dRamAvg / dTot * 100.0 : 0, dCpu, dGpu, out lvl);
+            Color vc = lvl == 2 ? Color.FromArgb(226, 100, 100) : (lvl == 0 ? Color.FromArgb(90, 200, 230) : Color.FromArgb(60, 200, 110));
+            Txt(g, v, fB, vc, new RectangleF(S.X + pad, sVerdictY, S.Width - 2 * pad, 20), sfLM);
+            Txt(g, dSess + (dSess > 1 ? " sessions mesurées" : " session mesurée"), fS, cSub, new RectangleF(S.X + pad, sVerdictY + 20, S.Width - 2 * pad, 16), sfLM);
+        }
+        DrawSideExtra(g, a, S, pad);
+        g.Restore(st);
+    }
+
+    void DetailClick(Point pt)
+    {
+        SideLayout();
+        var a = detailApp;
+        if (a == null) return;
+        if (SideExtraClick(pt, a)) return;
+        if (rDetPlay.Contains(pt)) Launch(a);
+        else if (rDetFav.Contains(pt)) { a.Fav = !a.Fav; Relayout(); Save(); }
+        else if (rDetPlL.Contains(pt) || rDetPlR.Contains(pt))
+        {
+            int d = rDetPlL.Contains(pt) ? -1 : 1;
+            int i = Array.IndexOf(PlatNames, a.Plat ?? "");
+            if (i < 0) i = 0;
+            i = (i + d + PlatNames.Length) % PlatNames.Length;
+            a.Plat = PlatNames[i] == "" ? null : PlatNames[i];
+            Relayout(); Save();
+        }
+    }
+
+    void LoadPerfSum(App a)
+    {
+        dSess = 0; dRamAvg = dRamMax = dCpu = 0; dGpu = -1;
+        dTot = TotalRamMb();
+        double sg = 0; int ng = 0;
+        try
+        {
+            if (!File.Exists(perfFile)) return;
+            string key = a.Exe.Replace('|', ' ');
+            foreach (var l in File.ReadAllLines(perfFile))
+            {
+                var p = l.Split('|');
+                if (p.Length < 8 || !string.Equals(p[0], key, StringComparison.OrdinalIgnoreCase)) continue;
+                long ra, rm, cp, gp;
+                long.TryParse(p[3], out ra); long.TryParse(p[4], out rm); long.TryParse(p[5], out cp);
+                dRamAvg += ra; dCpu += cp;
+                if (rm > dRamMax) dRamMax = rm;
+                if (long.TryParse(p[6], out gp)) { sg += gp; ng++; }
+                dSess++;
+            }
+        }
+        catch { }
+        if (dSess > 0) { dRamAvg /= dSess; dCpu /= dSess; if (ng > 0) dGpu = sg / ng; }
+    }
+
+    static string Mb(double mb) { return mb >= 1024 ? (mb / 1024).ToString("0.0") + " Go" : ((int)mb) + " Mo"; }
+
+    // ================= profile =================
+    void ToggleProf()
+    {
+        if (profOpen) { CloseProf(); return; }
+        CloseLink();
+        setOpen = false; rSet = Rectangle.Empty;
+        binOpen = false; LayoutBinPop();
+        palGrp = null;
+        ComputeProf();
+        profOpen = true;
+        LayoutProf();
+        Invalidate();
+    }
+
+    void CloseProf()
+    {
+        profOpen = false; rProf = Rectangle.Empty; avHot = false;
+        Invalidate();
+    }
+
+    void LayoutProf()
+    {
+        if (!profOpen) { rProf = Rectangle.Empty; return; }
+        int w = 330, h = Math.Min(452, VH - navH - 12);
+        int x = Math.Max(M, Math.Min(rAvatar.Right + 20 - w, VW - M - w));
+        rProf = new Rectangle(x, navH + 4, w, Math.Max(200, h));
+    }
+
+    void ComputeProf()
+    {
+        pTotal = 0; pGames = apps.Count; pFavN = 0;
+        pTop.Clear(); pFavs.Clear();
+        var byPlay = new List<App>(apps);
+        byPlay.Sort((x, y) => y.PlaySec.CompareTo(x.PlaySec));
+        foreach (var a in apps)
+        {
+            pTotal += a.PlaySec;
+            if (a.Fav) { pFavN++; pFavs.Add(a); }
+        }
+        foreach (var a in byPlay) { if (pTop.Count >= 3) break; if (a.PlaySec > 0) pTop.Add(a); }
+        if (pFavs.Count > 3) pFavs.RemoveRange(3, pFavs.Count - 3);
+        double days = Math.Max(1.0, Math.Ceiling((DateTime.UtcNow.Ticks - created) / (double)TimeSpan.TicksPerDay));
+        pDaily = pTotal / days;
+        pRam = 0; pCpu = 0; pGpu = -1; pSess = 0;
+        double sg = 0; int ng = 0;
+        try
+        {
+            if (File.Exists(perfFile))
+                foreach (var l in File.ReadAllLines(perfFile))
+                {
+                    var p = l.Split('|');
+                    if (p.Length < 8) continue;
+                    long ra, cp, gp;
+                    long.TryParse(p[3], out ra); long.TryParse(p[5], out cp);
+                    pRam += ra; pCpu += cp; pSess++;
+                    if (long.TryParse(p[6], out gp)) { sg += gp; ng++; }
+                }
+        }
+        catch { }
+        if (pSess > 0) { pRam /= pSess; pCpu /= pSess; if (ng > 0) pGpu = sg / ng; }
+    }
+
+    void SetAvatar(string f)
+    {
+        try
+        {
+            Bitmap src;
+            using (var s = File.OpenRead(f))
+            using (var t = new Bitmap(s)) src = new Bitmap(t);
+            int m = Math.Min(src.Width, src.Height);
+            var bmp = new Bitmap(160, 160);
+            using (var gr = Graphics.FromImage(bmp))
+            {
+                gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                gr.DrawImage(src, new Rectangle(0, 0, 160, 160), new Rectangle((src.Width - m) / 2, (src.Height - m) / 2, m, m), GraphicsUnit.Pixel);
+            }
+            src.Dispose();
+            bmp.Save(avatarPath, ImageFormat.Png);
+            if (avatar != null) avatar.Dispose();
+            avatar = bmp;
+            Invalidate();
+        }
+        catch { }
+    }
+
+    void DrawProf(Graphics g)
+    {
+        if (!profOpen || rProf.IsEmpty) return;
+        var P = rProf;
+        using (var p = RA(P, 4))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        var st = g.Save();
+        g.SetClip(Rectangle.Inflate(P, -1, -1), CombineMode.Intersect);
+        var ra = new Rectangle(P.X + 18, P.Y + 18, 72, 72);
+        DrawAvatar(g, ra);
+        using (var pen = new Pen(avHot ? Gold : Color.FromArgb(80, tint), avHot ? 2.5f : 1f))
+        {
+            if (avHot) pen.DashStyle = DashStyle.Dash;
+            g.DrawEllipse(pen, ra.X, ra.Y, ra.Width - 1, ra.Height - 1);
+        }
+        Txt(g, Environment.UserName, fM, cText, new RectangleF(P.X + 104, P.Y + 20, P.Width - 120, 28), sfLM);
+        Txt(g, "bêta v" + Ver, fS, cSub, new RectangleF(P.X + 104, P.Y + 48, P.Width - 120, 16), sfLM);
+        Txt(g, "Glisse une image sur la photo pour la changer", fS, cSub, new RectangleF(P.X + 104, P.Y + 64, P.Width - 120, 30), sfLW);
+
+        string[] lab = { "Heures jouées", "Moyenne par jour", "Jeux", "Favoris", "RAM moyenne", "CPU moyen", "GPU moyen", "Sessions mesurées" };
+        bool has = pSess > 0;
+        string[] val =
+        {
+            Hours(pTotal), Dur((long)pDaily), pGames.ToString(), pFavN.ToString(),
+            has ? Mb(pRam) : "—", has ? ((int)pCpu) + " %" : "—", has && pGpu >= 0 ? ((int)pGpu) + " %" : "—", pSess.ToString()
+        };
+        float cw = (P.Width - 36) / 2f;
+        int y0 = P.Y + 108;
+        for (int i = 0; i < 8; i++)
+        {
+            float x = P.X + 18 + (i % 2) * cw, y = y0 + (i / 2) * 40;
+            Txt(g, lab[i], fS, cSub, new RectangleF(x, y, cw - 6, 16), sfLM);
+            Txt(g, val[i], fB, cText, new RectangleF(x, y + 16, cw - 6, 18), sfLM);
+        }
+        int yy = y0 + 4 * 40 + 8;
+        Txt(g, "Les plus joués", fB, Gold, new RectangleF(P.X + 18, yy, P.Width - 36, 20), sfLM);
+        yy += 24;
+        if (pTop.Count == 0) Txt(g, "Pas encore de temps de jeu", fS, cSub, new RectangleF(P.X + 18, yy, P.Width - 36, 18), sfLM);
+        for (int i = 0; i < pTop.Count; i++)
+        {
+            Txt(g, (i + 1) + ".  " + pTop[i].Label, fN, cText, new RectangleF(P.X + 18, yy + i * 20, P.Width - 120, 18), sfLM);
+            Txt(g, Dur(pTop[i].PlaySec), fS, cSub, new RectangleF(P.Right - 108, yy + i * 20, 90, 18), sfRM);
+        }
+        yy += 3 * 20 + 6;
+        Txt(g, "Favoris", fB, Gold, new RectangleF(P.X + 18, yy, P.Width - 36, 20), sfLM);
+        yy += 24;
+        if (pFavs.Count == 0) Txt(g, "Aucun favori", fS, cSub, new RectangleF(P.X + 18, yy, P.Width - 36, 18), sfLM);
+        for (int i = 0; i < pFavs.Count; i++)
+        {
+            DrawStar(g, P.X + 25, yy + i * 20 + 9, 6f, Gold, true);
+            Txt(g, pFavs[i].Label, fN, cText, new RectangleF(P.X + 38, yy + i * 20, P.Width - 56, 18), sfLM);
+        }
+        g.Restore(st);
+    }
+}
+
+// ======================= v0.0.4 : journal, succes, recap, carte, tags, notes, manette, profil =======================
+class Meta
+{
+    public List<string> Tags = new List<string>();
+    public string Goal = "", Note = "";
+    public bool Done;
+
+    public bool Has(string t)
+    {
+        foreach (var x in Tags) if (string.Equals(x, t, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+}
+
+class Ach
+{
+    public string Id, Name, Desc;
+    public double Goal;
+    public Func<double> Cur;
+}
+
+partial class Canvas
+{
+    static readonly string daysFile = Path.Combine(dir, "days.txt");
+    static readonly string metaFile = Path.Combine(dir, "meta.txt");
+    static readonly string achFile = Path.Combine(dir, "ach.txt");
+    static readonly string[] PresetTags = { "Coop", "Solo", "À finir", "Multi", "Chill", "Compétitif" };
+    static readonly Color[] TagPal =
+    {
+        Color.FromArgb(76, 141, 224), Color.FromArgb(224, 110, 110), Color.FromArgb(96, 190, 120), Color.FromArgb(222, 182, 72),
+        Color.FromArgb(170, 120, 220), Color.FromArgb(70, 190, 200), Color.FromArgb(230, 140, 70), Color.FromArgb(200, 110, 170)
+    };
+    static readonly Graphics mg = Graphics.FromImage(new Bitmap(1, 1));
+
+    Dictionary<int, Dictionary<string, long>> dayLog = new Dictionary<int, Dictionary<string, long>>();
+    Dictionary<string, Meta> metas = new Dictionary<string, Meta>(StringComparer.OrdinalIgnoreCase);
+    Dictionary<string, long> achDone = new Dictionary<string, long>();
+    List<Ach> achs = new List<Ach>();
+    bool padOn = true;
+    string tagF, profMsg;
+    List<App> pool = new List<App>();
+    List<string> tagCache;
+
+    static float MeasW(string s, Font f)
+    {
+        try { return mg.MeasureString(s, f, 4000, sfLM).Width; }
+        catch { return s.Length * 7f; }
+    }
+
+    static Color TagCol(string t)
+    {
+        int h = 17;
+        foreach (char c in t.ToLowerInvariant()) h = h * 31 + c;
+        return TagPal[(h & 0x7fffffff) % TagPal.Length];
+    }
+
+    static bool ContainsCI(List<string> l, string t)
+    {
+        foreach (var x in l) if (string.Equals(x, t, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    static string CleanTag(string s)
+    {
+        s = (s ?? "").Replace('|', ' ').Replace(';', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (s.Length > 18) s = s.Substring(0, 18).Trim();
+        return s;
+    }
+
+    static int DayKey(DateTime d) { return d.Year * 10000 + d.Month * 100 + d.Day; }
+    static DateTime KeyDay(int k) { return new DateTime(k / 10000, (k / 100) % 100, k % 100); }
+
+    void InitV4()
+    {
+        LoadV4();
+        InitAch();
+        if (srchBox != null) srchBox.TabStop = false;
+        padTimer = new Timer();
+        padTimer.Interval = 60;
+        padTimer.Tick += PadTick;
+        if (padOn) padTimer.Start();
+        HandleCreated += (s, e) => BeginInvoke((Action)(() => { try { CheckAch(); } catch { } }));
+    }
+
+    // ---------- storage ----------
+    void AddDay(int day, string exe, long sec)
+    {
+        Dictionary<string, long> m;
+        if (!dayLog.TryGetValue(day, out m))
+        {
+            m = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            dayLog[day] = m;
+        }
+        long o;
+        m.TryGetValue(exe, out o);
+        m[exe] = o + sec;
+    }
+
+    void MaxDay(int day, string exe, long sec)
+    {
+        Dictionary<string, long> m;
+        if (!dayLog.TryGetValue(day, out m))
+        {
+            m = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            dayLog[day] = m;
+        }
+        long o;
+        m.TryGetValue(exe, out o);
+        m[exe] = Math.Max(o, sec);
+    }
+
+    void LoadV4()
+    {
+        try
+        {
+            if (File.Exists(daysFile))
+                foreach (var l in File.ReadAllLines(daysFile))
+                {
+                    var p = l.Split('|');
+                    int d; long s;
+                    if (p.Length >= 3 && int.TryParse(p[0], out d) && long.TryParse(p[2], out s)) AddDay(d, p[1], s);
+                }
+        }
+        catch { }
+        try
+        {
+            if (File.Exists(metaFile))
+                foreach (var l in File.ReadAllLines(metaFile))
+                {
+                    var p = l.Split('|');
+                    if (p.Length < 5 || p[0].Length == 0) continue;
+                    var m = new Meta();
+                    foreach (var t in p[1].Split(';')) if (t.Length > 0 && !m.Has(t)) m.Tags.Add(t);
+                    m.Done = p[2] == "1";
+                    m.Goal = p[3];
+                    m.Note = p[4].Replace('¶', '\n');
+                    metas[p[0]] = m;
+                }
+        }
+        catch { }
+        try
+        {
+            if (File.Exists(achFile))
+                foreach (var l in File.ReadAllLines(achFile))
+                {
+                    var p = l.Split('|');
+                    long t;
+                    if (p.Length >= 2 && long.TryParse(p[1], out t)) achDone[p[0]] = t;
+                }
+        }
+        catch { }
+    }
+
+    void SaveDays()
+    {
+        try
+        {
+            int cut = DayKey(DateTime.Now.Date.AddDays(-400));
+            var sb = new StringBuilder();
+            var keys = new List<int>(dayLog.Keys);
+            keys.Sort();
+            foreach (int k in keys)
+            {
+                if (k < cut) continue;
+                foreach (var kv in dayLog[k]) sb.AppendLine(k + "|" + kv.Key.Replace('|', ' ') + "|" + kv.Value);
+            }
+            File.WriteAllText(daysFile, sb.ToString());
+        }
+        catch { }
+    }
+
+    void SaveMeta()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var kv in metas)
+            {
+                var m = kv.Value;
+                if (m.Tags.Count == 0 && m.Goal.Length == 0 && m.Note.Length == 0 && !m.Done) continue;
+                sb.AppendLine(kv.Key.Replace('|', ' ') + "|" + string.Join(";", m.Tags.ToArray()) + "|" + (m.Done ? "1" : "0") + "|" +
+                              m.Goal.Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                              m.Note.Replace('|', '/').Replace("\r\n", "\n").Replace('\r', '\n').Replace('\n', '¶'));
+            }
+            File.WriteAllText(metaFile, sb.ToString());
+        }
+        catch { }
+    }
+
+    void SaveAch()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var kv in achDone) sb.AppendLine(kv.Key + "|" + kv.Value);
+            File.WriteAllText(achFile, sb.ToString());
+        }
+        catch { }
+    }
+
+    // ---------- play log (one entry per day and per game) ----------
+    void MarkLaunch(App a)
+    {
+        try
+        {
+            AddDay(DayKey(DateTime.Now), a.Exe, 0);
+            SaveDays();
+            if (DateTime.Now.Hour < 5) Unlock("night");
+        }
+        catch { }
+        CheckAch();
+    }
+
+    void LogPlay(App a, long t0, long t1)
+    {
+        try
+        {
+            var s = new DateTime(t0, DateTimeKind.Utc).ToLocalTime();
+            var e = new DateTime(t1, DateTimeKind.Utc).ToLocalTime();
+            if (e <= s) AddDay(DayKey(e), a.Exe, 0);
+            else
+            {
+                var cur = s;
+                int guard = 0;
+                while (cur < e && guard++ < 400)
+                {
+                    var mid = cur.Date.AddDays(1);
+                    var stop = mid < e ? mid : e;
+                    AddDay(DayKey(cur), a.Exe, (long)(stop - cur).TotalSeconds);
+                    cur = stop;
+                }
+            }
+            SaveDays();
+            if ((t1 - t0) / TimeSpan.TicksPerSecond >= 4 * 3600) Unlock("marathon");
+        }
+        catch { }
+        CheckAch();
+    }
+
+    void StreakInfo(out int cur, out int best)
+    {
+        var days = new List<DateTime>();
+        foreach (int k in dayLog.Keys)
+        {
+            try { days.Add(KeyDay(k)); } catch { }
+        }
+        days.Sort();
+        best = 0; cur = 0;
+        int run = 0;
+        DateTime prev = DateTime.MinValue;
+        foreach (var d in days)
+        {
+            if (prev != DateTime.MinValue && (d - prev).Days == 1) run++; else run = 1;
+            if (run > best) best = run;
+            prev = d;
+        }
+        if (days.Count > 0 && (DateTime.Now.Date - days[days.Count - 1]).Days <= 1) cur = run;
+    }
+
+    string LabelOf(string exe)
+    {
+        foreach (var a in apps) if (string.Equals(a.Exe, exe, StringComparison.OrdinalIgnoreCase)) return a.Label;
+        return Path.GetFileNameWithoutExtension(exe);
+    }
+
+    // ---------- achievements ----------
+    void DefA(string id, string name, string desc, double goal, Func<double> cur)
+    {
+        var a = new Ach();
+        a.Id = id; a.Name = name; a.Desc = desc; a.Goal = goal; a.Cur = cur;
+        achs.Add(a);
+    }
+
+    double TotalSec() { double s = 0; foreach (var a in apps) s += a.PlaySec; return s; }
+    double MaxGameSec() { double s = 0; foreach (var a in apps) if (a.PlaySec > s) s = a.PlaySec; return s; }
+    double BestStreak() { int c, b; StreakInfo(out c, out b); return b; }
+    double LaunchCount() { double n = 0; foreach (var a in apps) n += a.Launches; return n; }
+    double PlayedCount() { int n = 0; foreach (var a in apps) if (a.Launches > 0) n++; return n; }
+    double FavCount() { int n = 0; foreach (var a in apps) if (a.Fav) n++; return n; }
+    double PlatCount()
+    {
+        var l = new List<string>();
+        foreach (var a in apps) if (a.Plat != null && !ContainsCI(l, a.Plat)) l.Add(a.Plat);
+        return l.Count;
+    }
+    double TaggedCount()
+    {
+        int n = 0;
+        foreach (var a in apps) { var m = GetMeta(a, false); if (m != null && m.Tags.Count > 0) n++; }
+        return n;
+    }
+    double DoneCount()
+    {
+        int n = 0;
+        foreach (var a in apps) { var m = GetMeta(a, false); if (m != null && m.Done) n++; }
+        return n;
+    }
+    int UnlockedCount()
+    {
+        int n = 0;
+        foreach (var a in achs) if (achDone.ContainsKey(a.Id)) n++;
+        return n;
+    }
+
+    void InitAch()
+    {
+        achs.Clear();
+        DefA("first", "Premier lancement", "Lancer un jeu", 1, LaunchCount);
+        DefA("h10", "Échauffement", "10 h de jeu au total", 36000, TotalSec);
+        DefA("h100", "Joueur assidu", "100 h de jeu au total", 360000, TotalSec);
+        DefA("h500", "Légende", "500 h de jeu au total", 1800000, TotalSec);
+        DefA("g10", "Accro", "10 h sur un même jeu", 36000, MaxGameSec);
+        DefA("g50", "Fidèle", "50 h sur un même jeu", 180000, MaxGameSec);
+        DefA("g100", "Centenaire", "100 h sur un même jeu", 360000, MaxGameSec);
+        DefA("s3", "Régulier", "3 jours de jeu d'affilée", 3, BestStreak);
+        DefA("s7", "Semaine parfaite", "7 jours d'affilée", 7, BestStreak);
+        DefA("s30", "Mois de feu", "30 jours d'affilée", 30, BestStreak);
+        DefA("lib10", "Collectionneur", "10 jeux dans la bibliothèque", 10, () => apps.Count);
+        DefA("lib50", "Ludothèque", "50 jeux dans la bibliothèque", 50, () => apps.Count);
+        DefA("fav5", "Coups de cœur", "5 jeux en favoris", 5, FavCount);
+        DefA("plat3", "Multi-plateformes", "Des jeux sur 3 plateformes", 3, PlatCount);
+        DefA("play10", "Curieux", "Lancer 10 jeux différents", 10, PlayedCount);
+        DefA("tag5", "Organisé", "Taguer 5 jeux", 5, TaggedCount);
+        DefA("done3", "Objectif atteint", "Terminer 3 objectifs", 3, DoneCount);
+        DefA("night", "Oiseau de nuit", "Lancer un jeu entre minuit et 5 h", 1, () => 0.0);
+        DefA("marathon", "Marathon", "Une session de 4 h d'affilée", 1, () => 0.0);
+        DefA("share", "Fier de soi", "Partager ta carte de stats", 1, () => 0.0);
+    }
+
+    void CheckAch()
+    {
+        var nw = new List<Ach>();
+        foreach (var a in achs)
+        {
+            if (achDone.ContainsKey(a.Id)) continue;
+            double v = 0;
+            try { v = a.Cur(); } catch { }
+            if (v >= a.Goal) nw.Add(a);
+        }
+        UnlockList(nw);
+    }
+
+    void Unlock(string id)
+    {
+        if (achDone.ContainsKey(id)) return;
+        foreach (var a in achs)
+            if (a.Id == id)
+            {
+                var l = new List<Ach>();
+                l.Add(a);
+                UnlockList(l);
+                return;
+            }
+    }
+
+    void UnlockList(List<Ach> l)
+    {
+        if (l.Count == 0) return;
+        long now = DateTime.UtcNow.Ticks;
+        foreach (var a in l) achDone[a.Id] = now;
+        SaveAch();
+        if (l.Count == 1) Toast("Succès débloqué", l[0].Name);
+        else Toast(l.Count + " succès débloqués", l[0].Name + ", " + l[1].Name + (l.Count > 2 ? "…" : ""));
+        if (hubOpen) Invalidate(rHubP);
+    }
+
+    // ---------- toast ----------
+    string toastTxt, toastSub;
+    Timer toastTimer;
+
+    void Toast(string title, string sub)
+    {
+        toastTxt = title; toastSub = sub;
+        if (toastTimer == null)
+        {
+            toastTimer = new Timer();
+            toastTimer.Interval = 4200;
+            toastTimer.Tick += (s, e) => { toastTimer.Stop(); toastTxt = null; Invalidate(); };
+        }
+        toastTimer.Stop();
+        toastTimer.Start();
+        Invalidate();
+    }
+
+    void DrawToast(Graphics g)
+    {
+        if (toastTxt == null) return;
+        int mainW = Math.Max(200, VW - sideW);
+        int w = Math.Min(340, mainW - 2 * M), h = 54;
+        var r = new Rectangle(Math.Max(M, (mainW - w) / 2), VH - h - 22, w, h);
+        using (var p = RA(r, 4))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(Gold, 1.5f)) g.DrawPath(pen, p);
+        }
+        DrawStar(g, r.X + 28, r.Y + h / 2f, 11f, Gold, true);
+        Txt(g, toastTxt, fB, cText, new RectangleF(r.X + 52, r.Y + 8, r.Width - 62, 18), sfLM);
+        if (toastSub != null) Txt(g, toastSub, fS, cSub, new RectangleF(r.X + 52, r.Y + 28, r.Width - 62, 18), sfLM);
+    }
+
+    // ---------- week recap ----------
+    long[] wDay = new long[7];
+    DateTime[] wDate = new DateTime[7];
+    long wTot, wPrev, wTopSec;
+    string wTopName;
+    int wActive, wBest, wStreak, wBestStreak;
+
+    void BuildWeek()
+    {
+        var today = DateTime.Now.Date;
+        wTot = 0; wPrev = 0; wActive = 0; wBest = 0; wTopSec = 0; wTopName = null;
+        var per = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < 14; i++)
+        {
+            var d = today.AddDays(-i);
+            Dictionary<string, long> m;
+            bool has = dayLog.TryGetValue(DayKey(d), out m);
+            long s = 0;
+            if (has)
+                foreach (var kv in m)
+                {
+                    s += kv.Value;
+                    if (i < 7)
+                    {
+                        long o;
+                        per.TryGetValue(kv.Key, out o);
+                        per[kv.Key] = o + kv.Value;
+                    }
+                }
+            if (i < 7)
+            {
+                wDay[6 - i] = s; wDate[6 - i] = d; wTot += s;
+                if (has) wActive++;
+            }
+            else wPrev += s;
+        }
+        for (int i = 1; i < 7; i++) if (wDay[i] > wDay[wBest]) wBest = i;
+        foreach (var kv in per) if (kv.Value > wTopSec) { wTopSec = kv.Value; wTopName = LabelOf(kv.Key); }
+        StreakInfo(out wStreak, out wBestStreak);
+    }
+
+    static string DayAbbr(DateTime d)
+    {
+        string s = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.AbbreviatedDayNames[(int)d.DayOfWeek];
+        s = s.TrimEnd('.');
+        return s.Length > 3 ? s.Substring(0, 3) : s;
+    }
+
+    static string ShortDur(long s)
+    {
+        if (s <= 0) return "";
+        if (s < 3600) return Math.Max(1L, s / 60) + " min";
+        return (s / 3600.0).ToString("0.#") + " h";
+    }
+
+    // ---------- hub (recap / succes / partage) ----------
+    bool hubOpen;
+    int hubPage, hubSy, hubMax;
+    Rectangle rHub, rHubP, rHubBody, rCardPrev, rCopy, rSave;
+    Rectangle[] rHubTabs = new Rectangle[3];
+    Bitmap cardBmp;
+    string shareMsg;
+
+    void ToggleHub()
+    {
+        if (hubOpen) { CloseHub(); return; }
+        CloseLink();
+        setOpen = false; rSet = Rectangle.Empty;
+        binOpen = false; LayoutBinPop();
+        palGrp = null;
+        hubOpen = true; hubSy = 0; shareMsg = null;
+        BuildWeek();
+        if (hubPage == 2) RebuildCard();
+        LayoutHub();
+        Invalidate();
+    }
+
+    void CloseHub()
+    {
+        hubOpen = false; rHubP = Rectangle.Empty;
+        if (cardBmp != null) { cardBmp.Dispose(); cardBmp = null; }
+        Invalidate();
+    }
+
+    void SetHubPage(int p)
+    {
+        hubPage = p; hubSy = 0;
+        if (p == 2) RebuildCard();
+        LayoutHub();
+        Invalidate();
+    }
+
+    void RebuildCard()
+    {
+        try
+        {
+            if (cardBmp != null) cardBmp.Dispose();
+            cardBmp = BuildCard();
+        }
+        catch { cardBmp = null; }
+    }
+
+    void LayoutHub()
+    {
+        if (!hubOpen) { rHubP = Rectangle.Empty; return; }
+        int w = 440;
+        int h = Math.Max(300, Math.Min(560, VH - navH - 12));
+        int x = Math.Max(M, Math.Min(rHub.Right + 10 - w, VW - M - w));
+        rHubP = new Rectangle(x, navH + 4, w, h);
+        int tw = (w - 32) / 3;
+        for (int i = 0; i < 3; i++) rHubTabs[i] = new Rectangle(x + 16 + i * tw, rHubP.Y + 14, tw - 6, 30);
+        rHubBody = new Rectangle(x, rHubP.Y + 56, w, h - 56);
+        int rows = (achs.Count + 1) / 2;
+        hubMax = Math.Max(0, 34 + rows * 70 - rHubBody.Height + 8);
+        hubSy = Math.Max(0, Math.Min(hubMax, hubSy));
+        rCardPrev = new Rectangle(x + 16, rHubP.Y + 86, w - 32, (w - 32) * 480 / 880);
+        int bw = (w - 32 - 8) / 2;
+        rCopy = new Rectangle(x + 16, rCardPrev.Bottom + 16, bw, 36);
+        rSave = new Rectangle(rCopy.Right + 8, rCopy.Y, w - 32 - bw - 8, 36);
+    }
+
+    bool HubHot(Point pt)
+    {
+        if (!hubOpen) return false;
+        for (int i = 0; i < 3; i++) if (rHubTabs[i].Contains(pt)) return true;
+        return hubPage == 2 && (rCopy.Contains(pt) || rSave.Contains(pt));
+    }
+
+    void HubClick(Point pt)
+    {
+        if (!rHubP.Contains(pt)) { CloseHub(); return; }
+        for (int i = 0; i < 3; i++) if (rHubTabs[i].Contains(pt)) { SetHubPage(i); return; }
+        if (hubPage == 2)
+        {
+            if (rCopy.Contains(pt)) CopyCard();
+            else if (rSave.Contains(pt)) SaveCard();
+        }
+    }
+
+    bool HubWheel(Point pt, int delta)
+    {
+        if (!hubOpen || !rHubP.Contains(pt)) return false;
+        if (hubPage == 1)
+        {
+            hubSy = Math.Max(0, Math.Min(hubMax, hubSy - delta / 3));
+            Invalidate(rHubP);
+        }
+        return true;
+    }
+
+    void DrawHubBtn(Graphics g)
+    {
+        if (rHub.IsEmpty) return;
+        if (btnHover == 17 || hubOpen)
+            using (var p = RA(rHub, 4))
+            using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+        float cx = rHub.X + rHub.Width / 2f, cy = rHub.Y + rHub.Height / 2f + 3f;
+        using (var b = new SolidBrush(hubOpen ? Gold : cSub))
+        {
+            g.FillRectangle(b, cx - 9f, cy - 4f, 4f, 10f);
+            g.FillRectangle(b, cx - 2f, cy - 12f, 4f, 18f);
+            g.FillRectangle(b, cx + 5f, cy - 8f, 4f, 14f);
+        }
+    }
+
+    void DrawHub(Graphics g)
+    {
+        if (!hubOpen || rHubP.IsEmpty) return;
+        var P = rHubP;
+        using (var p = RA(P, 4))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        var st = g.Save();
+        g.SetClip(Rectangle.Inflate(P, -1, -1), CombineMode.Intersect);
+        string[] tabs = { "Récap", "Succès", "Partager" };
+        for (int i = 0; i < 3; i++)
+        {
+            var r = rHubTabs[i];
+            bool on = hubPage == i;
+            using (var p = RA(r, 4))
+            {
+                using (var b = new SolidBrush(on ? Color.FromArgb(46, Gold) : cBub)) g.FillPath(b, p);
+                using (var pen = new Pen(on ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, tabs[i], fB, on ? Gold : cSub, r, sfCM);
+        }
+        if (hubPage == 0) DrawHubWeek(g, P);
+        else if (hubPage == 1) DrawHubAch(g, P);
+        else DrawHubShare(g, P);
+        g.Restore(st);
+    }
+
+    void DrawHubWeek(Graphics g, Rectangle P)
+    {
+        int x = P.X + 20, w = P.Width - 40, y = P.Y + 62;
+        Txt(g, "7 derniers jours", fS, cSub, new RectangleF(x, y, w, 16), sfLM);
+        Txt(g, wTot > 0 ? Dur(wTot) : "—", fH, cText, new RectangleF(x, y + 16, 150, 34), sfLM);
+        string dt;
+        Color dc = cSub;
+        int dir = 0;
+        if (wPrev > 0)
+        {
+            double pc = (wTot - wPrev) * 100.0 / wPrev;
+            dir = pc >= 0 ? 1 : -1;
+            dc = dir > 0 ? Color.FromArgb(60, 200, 110) : Color.FromArgb(226, 100, 100);
+            dt = (pc >= 0 ? "+" : "-") + Math.Abs((int)Math.Round(pc)) + " % vs semaine précédente";
+        }
+        else dt = wTot > 0 ? "Première semaine enregistrée" : "Rien d'enregistré pour l'instant";
+        var dr = new RectangleF(x + 150, y + 22, w - 150, 22);
+        Txt(g, dt, fN, dc, dr, sfRM);
+        if (dir != 0)
+        {
+            float tw = MeasW(dt, fN), tx = dr.Right - tw - 14f, ty = dr.Y + 11f;
+            PointF[] tri = dir > 0
+                ? new PointF[] { new PointF(tx - 4f, ty + 4f), new PointF(tx + 4f, ty + 4f), new PointF(tx, ty - 4f) }
+                : new PointF[] { new PointF(tx - 4f, ty - 4f), new PointF(tx + 4f, ty - 4f), new PointF(tx, ty + 4f) };
+            using (var b = new SolidBrush(dc)) g.FillPolygon(b, tri);
+        }
+        int baseY = y + 70 + 118;
+        long mx = 3600;
+        for (int i = 0; i < 7; i++) if (wDay[i] > mx) mx = wDay[i];
+        int gap = 10, bw = (w - 6 * gap) / 7;
+        using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, x, baseY, x + w, baseY);
+        for (int i = 0; i < 7; i++)
+        {
+            int bx = x + i * (bw + gap);
+            int bh = wDay[i] > 0 ? Math.Max(4, (int)(96.0 * wDay[i] / mx)) : 0;
+            bool today = i == 6;
+            if (bh > 0)
+            {
+                var bar = new Rectangle(bx, baseY - bh, bw, bh);
+                using (var p = RR(bar, 3, true, true, false, false))
+                using (var b = new SolidBrush(today ? Gold : Mix(Gold, cBar, 0.5f))) g.FillPath(b, p);
+                Txt(g, ShortDur(wDay[i]), fS, cSub, new RectangleF(bx - 8, baseY - bh - 17, bw + 16, 15), sfCM);
+            }
+            Txt(g, DayAbbr(wDate[i]), fS, today ? cText : cSub, new RectangleF(bx - 6, baseY + 4, bw + 12, 16), sfCM);
+        }
+        int gy = baseY + 34;
+        string[] lab = { "Jeu le plus joué", "Jours actifs", "Meilleur jour", "Moyenne par jour actif", "Série en cours", "Meilleure série" };
+        string[] val =
+        {
+            wTopName != null ? wTopName + "  •  " + Dur(wTopSec) : "—",
+            wActive + " / 7",
+            wDay[wBest] > 0 ? DayAbbr(wDate[wBest]) + "  •  " + Dur(wDay[wBest]) : "—",
+            wActive > 0 && wTot > 0 ? Dur(wTot / wActive) : "—",
+            wStreak + (wStreak > 1 ? " jours" : " jour"),
+            wBestStreak + (wBestStreak > 1 ? " jours" : " jour")
+        };
+        float cw = w / 2f;
+        for (int i = 0; i < 6; i++)
+        {
+            float cx = x + (i % 2) * cw, cy = gy + (i / 2) * 40;
+            Txt(g, lab[i], fS, cSub, new RectangleF(cx, cy, cw - 8, 16), sfLM);
+            Txt(g, val[i], fB, cText, new RectangleF(cx, cy + 16, cw - 8, 18), sfLM);
+        }
+        Txt(g, "Le temps de jeu est compté pour les jeux lancés depuis PLauncher.", fS, cSub, new RectangleF(x, P.Bottom - 34, w, 28), sfLW);
+    }
+
+    void DrawHubAch(Graphics g, Rectangle P)
+    {
+        var st = g.Save();
+        g.SetClip(Rectangle.Intersect(rHubBody, Rectangle.Inflate(P, -1, -1)), CombineMode.Intersect);
+        int y = rHubBody.Y + 4 - hubSy;
+        Txt(g, UnlockedCount() + " / " + achs.Count + " succès débloqués", fB, cText, new RectangleF(P.X + 20, y, P.Width - 40, 20), sfLM);
+        y += 30;
+        int cw = (P.Width - 40 - 8) / 2;
+        for (int i = 0; i < achs.Count; i++)
+            DrawAchCard(g, achs[i], new Rectangle(P.X + 20 + (i % 2) * (cw + 8), y + (i / 2) * 70, cw, 62));
+        if (hubMax > 0)
+        {
+            int th = Math.Max(24, (int)(rHubBody.Height * (float)rHubBody.Height / (rHubBody.Height + hubMax)));
+            int ty = rHubBody.Y + (int)((rHubBody.Height - th) * (float)hubSy / hubMax);
+            using (var p = RA(new Rectangle(P.Right - 8, ty, 3, th), 1))
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.3f))) g.FillPath(b, p);
+        }
+        g.Restore(st);
+    }
+
+    void DrawAchCard(Graphics g, Ach a, Rectangle r)
+    {
+        bool ok = achDone.ContainsKey(a.Id);
+        double pr = 1.0;
+        if (!ok)
+        {
+            pr = 0;
+            try { pr = Math.Max(0.0, Math.Min(1.0, a.Cur() / a.Goal)); } catch { }
+        }
+        using (var p = RA(r, 4))
+        {
+            using (var b = new SolidBrush(ok ? Color.FromArgb(34, Gold) : cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(ok ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        var bc = new Rectangle(r.X + 10, r.Y + 12, 34, 34);
+        using (var b = new SolidBrush(ok ? Gold : Mix(cBar, tint, 0.14f))) g.FillEllipse(b, bc);
+        DrawStar(g, bc.X + 17f, bc.Y + 17.5f, 10f, ok ? Color.FromArgb(40, 30, 0) : cSub, ok);
+        Txt(g, a.Name, fB, cText, new RectangleF(r.X + 52, r.Y + 6, r.Width - 58, 18), sfLM);
+        Txt(g, a.Desc, fS, cSub, new RectangleF(r.X + 52, r.Y + 24, r.Width - 58, 28), sfLW);
+        var tr = new Rectangle(r.X + 52, r.Bottom - 9, r.Width - 64, 4);
+        using (var p = RA(tr, 2))
+        using (var b = new SolidBrush(Mix(cBar, tint, 0.14f))) g.FillPath(b, p);
+        int fw = (int)(tr.Width * pr);
+        if (fw > 1)
+            using (var p = RA(new Rectangle(tr.X, tr.Y, fw, tr.Height), 2))
+            using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+    }
+
+    void DrawHubShare(Graphics g, Rectangle P)
+    {
+        Txt(g, "Ta carte de stats à partager", fS, cSub, new RectangleF(P.X + 20, P.Y + 62, P.Width - 40, 16), sfLM);
+        using (var p = RA(Rectangle.Inflate(rCardPrev, 1, 1), 4))
+        using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        if (cardBmp != null) g.DrawImage(cardBmp, rCardPrev);
+        else Txt(g, "Carte indisponible", fN, cSub, rCardPrev, sfCM);
+        Color dk = Color.FromArgb(40, 30, 0);
+        using (var p = RA(rCopy, 5)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+        Txt(g, "Copier l'image", fB, dk, rCopy, sfCM);
+        using (var p = RA(rSave, 5))
+        {
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.08f))) g.FillPath(b, p);
+            using (var pen = new Pen(Gold, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Enregistrer en PNG…", fB, cText, rSave, sfCM);
+        Txt(g, shareMsg ?? "Copie l'image, puis colle-la dans Discord avec Ctrl+V.", fS, cSub,
+            new RectangleF(P.X + 20, rCopy.Bottom + 12, P.Width - 40, 32), sfLW);
+    }
+
+    void CopyCard()
+    {
+        if (cardBmp == null) RebuildCard();
+        if (cardBmp == null) return;
+        try
+        {
+            Clipboard.SetImage(new Bitmap(cardBmp));
+            shareMsg = "Image copiée : colle-la dans Discord avec Ctrl+V.";
+            Unlock("share");
+        }
+        catch { shareMsg = "Copie impossible (presse-papiers occupé). Réessaie."; }
+        Invalidate(rHubP);
+    }
+
+    void SaveCard()
+    {
+        if (cardBmp == null) RebuildCard();
+        if (cardBmp == null) return;
+        try
+        {
+            using (var d = new SaveFileDialog())
+            {
+                d.Filter = "Image PNG|*.png";
+                d.FileName = "PLauncher-stats.png";
+                d.Title = "Enregistrer ma carte de stats";
+                if (d.ShowDialog() != DialogResult.OK) return;
+                cardBmp.Save(d.FileName, ImageFormat.Png);
+                shareMsg = "Image enregistrée : " + Path.GetFileName(d.FileName);
+                Unlock("share");
+            }
+        }
+        catch { shareMsg = "Enregistrement impossible."; }
+        Invalidate(rHubP);
+    }
+
+    // 880 x 480 card, drawn off-screen (independent of the window DPI)
+    Bitmap BuildCard()
+    {
+        ComputeProf();
+        BuildWeek();
+        const int W = 880, H = 480;
+        var bmp = new Bitmap(W, H);
+        var fonts = new List<Font>();
+        Func<float, bool, Font> F = (px, bold) =>
+        {
+            var f = new Font(fam, px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+            fonts.Add(f);
+            return f;
+        };
+        try
+        {
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                var full = new Rectangle(0, 0, W, H);
+                using (var br = new LinearGradientBrush(full, Color.FromArgb(32, 32, 38), Color.FromArgb(12, 12, 14), 60f)) g.FillRectangle(br, full);
+                using (var b = new SolidBrush(Gold)) g.FillRectangle(b, 0, 0, W, 6);
+                Color white = Color.FromArgb(242, 242, 242), grey = Color.FromArgb(150, 150, 156);
+
+                var ar = new Rectangle(40, 34, 84, 84);
+                if (avatar != null)
+                {
+                    var st = g.Save();
+                    using (var gp = new GraphicsPath())
+                    {
+                        gp.AddEllipse(ar);
+                        g.SetClip(gp, CombineMode.Intersect);
+                    }
+                    g.DrawImage(avatar, ar);
+                    g.Restore(st);
+                }
+                else
+                {
+                    using (var b = new SolidBrush(Gold)) g.FillEllipse(b, ar);
+                    string u = Environment.UserName;
+                    Txt(g, string.IsNullOrEmpty(u) ? "?" : u.Substring(0, 1).ToUpperInvariant(), F(40, true), Color.FromArgb(40, 30, 0), ar, sfCM);
+                }
+                using (var pen = new Pen(Gold, 2f)) g.DrawEllipse(pen, ar.X, ar.Y, ar.Width - 1, ar.Height - 1);
+                Txt(g, Environment.UserName, F(34, true), white, new RectangleF(144, 40, 520, 44), sfLM);
+                Txt(g, "Mes stats de jeu", F(17, false), grey, new RectangleF(144, 86, 520, 24), sfLM);
+                if (logo != null) g.DrawImage(logo, new Rectangle(W - 80, 38, 40, 40));
+                Txt(g, "PLauncher", F(24, true), Gold, new RectangleF(W - 300, 40, 210, 36), sfRM);
+
+                string[] lab = { "HEURES JOUÉES", "CETTE SEMAINE", "SÉRIE EN COURS", "SUCCÈS" };
+                string[] val =
+                {
+                    Hours(pTotal), wTot > 0 ? Dur(wTot) : "—",
+                    wStreak + (wStreak > 1 ? " jours" : " jour"), UnlockedCount() + " / " + achs.Count
+                };
+                for (int i = 0; i < 4; i++)
+                {
+                    int x = 40 + i * 205;
+                    Txt(g, lab[i], F(14, true), grey, new RectangleF(x, 144, 200, 20), sfLM);
+                    Txt(g, val[i], F(36, true), white, new RectangleF(x, 166, 200, 52), sfLM);
+                }
+                using (var pen = new Pen(Color.FromArgb(60, 255, 255, 255), 1f)) g.DrawLine(pen, 40, 236, W - 40, 236);
+
+                Txt(g, "LES PLUS JOUÉS", F(16, true), Gold, new RectangleF(40, 250, 400, 22), sfLM);
+                long mx = pTop.Count > 0 && pTop[0].PlaySec > 0 ? pTop[0].PlaySec : 1;
+                for (int i = 0; i < pTop.Count; i++)
+                {
+                    int y = 284 + i * 46;
+                    if (pTop[i].Img != null) g.DrawImage(pTop[i].Img, new Rectangle(40, y, 36, 36));
+                    Txt(g, pTop[i].Label, F(20, true), white, new RectangleF(90, y - 3, 340, 26), sfLM);
+                    Txt(g, Dur(pTop[i].PlaySec), F(16, false), grey, new RectangleF(430, y - 3, 120, 26), sfRM);
+                    var tr = new Rectangle(90, y + 26, 460, 6);
+                    using (var b = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) g.FillRectangle(b, tr);
+                    using (var b = new SolidBrush(Gold)) g.FillRectangle(b, tr.X, tr.Y, Math.Max(2, (int)(tr.Width * (double)pTop[i].PlaySec / mx)), tr.Height);
+                }
+                if (pTop.Count == 0) Txt(g, "Pas encore de temps de jeu", F(18, false), grey, new RectangleF(40, 288, 500, 26), sfLM);
+
+                bool has = pSess > 0;
+                Txt(g, "PERFORMANCES", F(16, true), Gold, new RectangleF(620, 250, 220, 22), sfLM);
+                string[] pl = { "RAM moyenne", "CPU moyen", "GPU moyen", "Jeux" };
+                string[] pv =
+                {
+                    has ? Mb(pRam) : "—", has ? ((int)pCpu) + " %" : "—",
+                    has && pGpu >= 0 ? ((int)pGpu) + " %" : "—", pGames.ToString()
+                };
+                for (int i = 0; i < 4; i++)
+                {
+                    int y = 284 + i * 36;
+                    Txt(g, pl[i], F(16, false), grey, new RectangleF(620, y, 120, 26), sfLM);
+                    Txt(g, pv[i], F(20, true), white, new RectangleF(730, y - 2, 110, 28), sfRM);
+                }
+                Txt(g, "bêta v" + Ver + "   •   " + DateTime.Now.ToString("d"), F(14, false), Color.FromArgb(110, 110, 116), new RectangleF(40, H - 36, 500, 22), sfLM);
+            }
+        }
+        finally { foreach (var f in fonts) f.Dispose(); }
+        return bmp;
+    }
+}
+
+partial class Canvas
+{
+    // ================= tags / goals / notes =================
+    Meta GetMeta(App a, bool create)
+    {
+        Meta m;
+        if (metas.TryGetValue(a.Exe, out m)) return m;
+        if (!create) return null;
+        m = new Meta();
+        metas[a.Exe] = m;
+        return m;
+    }
+
+    bool HasTag(App a, string t)
+    {
+        var m = GetMeta(a, false);
+        return m != null && m.Has(t);
+    }
+
+    // sorted list of the tags used by at least one game (cached until the next Relayout)
+    List<string> UsedTags()
+    {
+        if (tagCache != null) return tagCache;
+        var l = new List<string>();
+        foreach (var a in apps)
+        {
+            var m = GetMeta(a, false);
+            if (m == null) continue;
+            foreach (var t in m.Tags) if (!ContainsCI(l, t)) l.Add(t);
+        }
+        l.Sort(StringComparer.CurrentCultureIgnoreCase);
+        tagCache = l;
+        return l;
+    }
+
+    void ToggleTag(App a, string t)
+    {
+        var m = GetMeta(a, true);
+        if (m.Has(t))
+        {
+            for (int i = m.Tags.Count - 1; i >= 0; i--)
+                if (string.Equals(m.Tags[i], t, StringComparison.OrdinalIgnoreCase)) m.Tags.RemoveAt(i);
+        }
+        else m.Tags.Add(t);
+        tagCache = null;
+        if (tagF != null && !ContainsCI(UsedTags(), tagF)) tagF = null;
+        SaveMeta();
+        Relayout();
+        CheckAch();
+    }
+
+    // generic one-shot text editor laid over the canvas
+    TextBox edTb;
+    Action<string> edDone;
+
+    void EditText(Rectangle rv, string init, bool multi, Action<string> done)
+    {
+        EndEd(true);
+        var tb = new TextBox();
+        tb.Multiline = multi;
+        tb.BorderStyle = BorderStyle.FixedSingle;
+        tb.Font = new Font(fam, 12f * ds, FontStyle.Regular, GraphicsUnit.Pixel);
+        tb.BackColor = cField; tb.ForeColor = cText;
+        tb.MaxLength = multi ? 400 : 90;
+        if (multi) tb.ScrollBars = ScrollBars.Vertical;
+        tb.Text = (init ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
+        tb.SetBounds((int)(rv.X * ds), (int)(rv.Y * ds), (int)(rv.Width * ds), (int)(rv.Height * ds));
+        edTb = tb; edDone = done;
+        tb.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; EndEd(false); }
+            else if (e.KeyCode == Keys.Enter && (!multi || e.Control)) { e.SuppressKeyPress = true; EndEd(true); }
+        };
+        tb.Leave += (s, e) => EndEd(true);
+        Controls.Add(tb);
+        tb.Focus();
+        tb.SelectAll();
+    }
+
+    void EndEd(bool ok)
+    {
+        var tb = edTb;
+        if (tb == null) return;
+        var cb = edDone;
+        edTb = null; edDone = null;
+        string v = tb.Text;
+        Controls.Remove(tb);
+        tb.Dispose();
+        Focus();
+        if (ok && cb != null) cb(v);
+        Invalidate();
+    }
+
+    bool TextFocus()
+    {
+        return (srchBox != null && srchBox.Focused) || (editBox != null && editBox.Focused) ||
+               (linkBox != null && linkBox.Focused) || (edTb != null && edTb.Focused);
+    }
+
+    List<Rectangle> sChipR = new List<Rectangle>();
+    List<string> sChipT = new List<string>();
+    Rectangle rChipAdd, rGoal, rGoalChk, rNote;
+    int sTagsY, sGoalY, sNoteY;
+
+    int SideLayoutExtra(int y)
+    {
+        sChipR.Clear(); sChipT.Clear();
+        rChipAdd = Rectangle.Empty; rGoal = Rectangle.Empty; rGoalChk = Rectangle.Empty; rNote = Rectangle.Empty;
+        var a = detailApp;
+        if (a == null || rSide.Width <= 0) return y;
+        var S = rSide;
+        int pad = 20;
+        sTagsY = y; y += 26;
+        var names = new List<string>(PresetTags);
+        foreach (var t in UsedTags()) if (!ContainsCI(names, t)) names.Add(t);
+        var m = GetMeta(a, false);
+        if (m != null) foreach (var t in m.Tags) if (!ContainsCI(names, t)) names.Add(t);
+        int x = S.X + pad, maxX = S.Right - pad, rowY = y;
+        for (int i = 0; i < names.Count; i++)
+        {
+            int cw = (int)MeasW(names[i], fS) + 20;
+            if (x + cw > maxX && x > S.X + pad) { x = S.X + pad; rowY += 28; }
+            sChipR.Add(new Rectangle(x, rowY, cw, 24));
+            sChipT.Add(names[i]);
+            x += cw + 6;
+        }
+        if (x + 30 > maxX && x > S.X + pad) { x = S.X + pad; rowY += 28; }
+        rChipAdd = new Rectangle(x, rowY, 30, 24);
+        y = rowY + 24 + 20;
+        sGoalY = y; y += 26;
+        rGoalChk = new Rectangle(S.X + pad, y, 22, 22);
+        rGoal = new Rectangle(S.X + pad + 32, y - 2, S.Width - 2 * pad - 32, 26);
+        y += 26 + 18;
+        sNoteY = y; y += 26;
+        rNote = new Rectangle(S.X + pad, y, S.Width - 2 * pad, 80);
+        y += 80 + 28 + (UpdShown() ? 100 : 0);
+        return y;
+    }
+
+    void DrawSideExtra(Graphics g, App a, Rectangle S, int pad)
+    {
+        var m = GetMeta(a, false);
+        Txt(g, "Tags", fB, Gold, new RectangleF(S.X + pad, sTagsY, S.Width - 2 * pad, 20), sfLM);
+        for (int i = 0; i < sChipR.Count; i++)
+        {
+            var r = sChipR[i];
+            bool on = m != null && m.Has(sChipT[i]);
+            Color tc = TagCol(sChipT[i]);
+            using (var p = RA(r, 4))
+            {
+                using (var b = new SolidBrush(on ? Color.FromArgb(70, tc) : cBub)) g.FillPath(b, p);
+                using (var pen = new Pen(on ? tc : cBorder, 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, sChipT[i], fS, on ? cText : cSub, r, sfCM);
+        }
+        if (!rChipAdd.IsEmpty)
+        {
+            using (var p = RA(rChipAdd, 4))
+            using (var pen = new Pen(cBorder, 1f) { DashStyle = DashStyle.Dash }) g.DrawPath(pen, p);
+            Txt(g, "+", fB, cSub, rChipAdd, sfCM);
+        }
+        bool done = m != null && m.Done;
+        string goal = m != null ? m.Goal : "";
+        Txt(g, "Objectif", fB, Gold, new RectangleF(S.X + pad, sGoalY, S.Width - 2 * pad, 20), sfLM);
+        using (var p = RA(rGoalChk, 4))
+        {
+            using (var b = new SolidBrush(done ? Gold : cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(done ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        if (done)
+            using (var pen = new Pen(Color.FromArgb(40, 30, 0), 2.2f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, new PointF[] { new PointF(rGoalChk.X + 5.5f, rGoalChk.Y + 11.5f), new PointF(rGoalChk.X + 9.5f, rGoalChk.Y + 15.5f), new PointF(rGoalChk.X + 16.5f, rGoalChk.Y + 6.5f) });
+            }
+        if (goal.Length > 0)
+        {
+            Txt(g, goal, fN, done ? cSub : cText, rGoal, sfLM);
+            if (done)
+            {
+                float tw = Math.Min(rGoal.Width - 6f, MeasW(goal, fN));
+                using (var pen = new Pen(cSub, 1f)) g.DrawLine(pen, rGoal.X + 3, rGoal.Y + 13, rGoal.X + 3 + tw, rGoal.Y + 13);
+            }
+        }
+        else Txt(g, "Ex. : finir le chapitre 3", fN, cSub, rGoal, sfLM);
+        Txt(g, "Notes", fB, Gold, new RectangleF(S.X + pad, sNoteY, S.Width - 2 * pad, 20), sfLM);
+        using (var p = RA(rNote, 4))
+        {
+            using (var b = new SolidBrush(cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        string note = m != null ? m.Note : "";
+        if (note.Length > 0) Txt(g, note, fS, cText, new RectangleF(rNote.X + 8, rNote.Y + 6, rNote.Width - 16, rNote.Height - 12), sfLW);
+        else Txt(g, "Clique pour écrire une note…", fS, cSub, new RectangleF(rNote.X + 8, rNote.Y + 6, rNote.Width - 16, rNote.Height - 12), sfLW);
+    }
+
+    bool SideExtraHot(Point pt)
+    {
+        if (detailApp == null || !rSide.Contains(pt)) return false;
+        for (int i = 0; i < sChipR.Count; i++) if (sChipR[i].Contains(pt)) return true;
+        return rChipAdd.Contains(pt) || rGoalChk.Contains(pt) || rGoal.Contains(pt) || rNote.Contains(pt);
+    }
+
+    bool SideExtraClick(Point pt, App a)
+    {
+        for (int i = 0; i < sChipR.Count; i++)
+            if (sChipR[i].Contains(pt)) { ToggleTag(a, sChipT[i]); return true; }
+        if (rChipAdd.Contains(pt))
+        {
+            var rr = new Rectangle(rSide.X + 20, rChipAdd.Y - 1, rSide.Width - 40, 26);
+            EditText(rr, "", false, v => { v = CleanTag(v); if (v.Length > 0 && !HasTag(a, v)) ToggleTag(a, v); });
+            return true;
+        }
+        if (rGoalChk.Contains(pt))
+        {
+            var mc = GetMeta(a, true);
+            mc.Done = !mc.Done;
+            SaveMeta(); CheckAch(); Invalidate(rSide);
+            return true;
+        }
+        if (rGoal.Contains(pt))
+        {
+            var m0 = GetMeta(a, false);
+            EditText(rGoal, m0 != null ? m0.Goal : "", false, v =>
+            {
+                var m1 = GetMeta(a, true);
+                m1.Goal = v.Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ').Trim();
+                SaveMeta(); Invalidate(rSide);
+            });
+            return true;
+        }
+        if (rNote.Contains(pt))
+        {
+            var m2 = GetMeta(a, false);
+            EditText(rNote, m2 != null ? m2.Note : "", true, v =>
+            {
+                var m3 = GetMeta(a, true);
+                m3.Note = v.Replace('|', '/').Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+                SaveMeta(); Invalidate(rSide);
+            });
+            return true;
+        }
+        return false;
+    }
+
+    // ================= tag filter (library) and collections (home) =================
+    Rectangle rTagF, rTagL, rTagR;
+
+    void DrawTagFilter(Graphics g)
+    {
+        if (tab != 1 || rTagF.IsEmpty) return;
+        using (var p = RA(rTagF, 4))
+        {
+            using (var b = new SolidBrush(tagF != null ? Color.FromArgb(46, Gold) : cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(tagF != null ? Gold : cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        for (int k = 0; k < 2; k++)
+        {
+            var ar = k == 0 ? rTagL : rTagR;
+            if (btnHover == 15 + k)
+                using (var p = RA(Rectangle.Inflate(ar, -2, -3), 3))
+                using (var b = new SolidBrush(Color.FromArgb(34, tint))) g.FillPath(b, p);
+            float cx = ar.X + ar.Width / 2f, cy = ar.Y + ar.Height / 2f, dx = k == 0 ? -1f : 1f;
+            using (var pen = new Pen(btnHover == 15 + k ? Gold : cSub, 2f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, new PointF[] { new PointF(cx - dx * 3f, cy - 6f), new PointF(cx + dx * 3f, cy), new PointF(cx - dx * 3f, cy + 6f) });
+            }
+        }
+        Txt(g, tagF == null ? "Tag : tous" : tagF, fB, tagF != null ? Gold : cSub,
+            new RectangleF(rTagF.X + 28, rTagF.Y, rTagF.Width - 56, rTagF.Height), sfCM);
+    }
+
+    void CycleTag(int dir)
+    {
+        var l = new List<string>();
+        l.Add(null);
+        l.AddRange(UsedTags());
+        int i = 0;
+        for (int k = 0; k < l.Count; k++)
+        {
+            bool same = l[k] == null ? tagF == null : string.Equals(l[k], tagF, StringComparison.OrdinalIgnoreCase);
+            if (same) { i = k; break; }
+        }
+        tagF = l[(i + dir + l.Count) % l.Count];
+        Relayout();
+    }
+
+    void DrawCount(Graphics g)
+    {
+        string s1 = visCount + (visCount > 1 ? " éléments" : " élément") + (Filtering() ? " · roulette filtrée" : "");
+        string s2 = visCount + (visCount > 1 ? " éléments" : " élément");
+        int left = rPlatF.Right;
+        if (!rTagF.IsEmpty && rTagF.Y == rPlatF.Y) left = rTagF.Right;
+        float x1 = rFilter.Right - 50f;
+        string s = null;
+        if (x1 - MeasW(s1, fS) - 6f > left + 8) s = s1;
+        else if (x1 - MeasW(s2, fS) - 6f > left + 8) s = s2;
+        if (s != null) Txt(g, s, fS, cSub, new RectangleF(x1 - 260f, rFavF.Y, 260f, rFavF.Height), sfRM);
+    }
+
+    int HomeCollections(int y, int cw, int gap, int perRow)
+    {
+        var tags = UsedTags();
+        if (tags.Count == 0) return y;
+        var hs = new HomeSec();
+        hs.Title = "Collections"; hs.Y = y;
+        homeSecs.Add(hs);
+        y += 44;
+        var list = new List<PlatCard>();
+        foreach (var t in tags)
+        {
+            var c = new PlatCard();
+            c.Name = t; c.IsTag = true;
+            foreach (var a in apps) if (HasTag(a, t)) c.Apps.Add(a);
+            StatCard(c);
+            list.Add(c);
+        }
+        for (int i = 0; i < list.Count; i++)
+        {
+            list[i].R = new Rectangle(ML + (i % perRow) * (cw + gap), y + (i / perRow) * (cw + 62), cw, cw + 52);
+            homePlats.Add(list[i]);
+        }
+        int prow = (list.Count + perRow - 1) / perRow;
+        return y + prow * (cw + 62) + 14;
+    }
+
+    void ClearFilters()
+    {
+        favOnly = false; platF = null; tagF = null;
+        if (srchBox != null && srchBox.Text.Length > 0) srchBox.Text = "";
+        Relayout();
+    }
+
+    // ================= keyboard + gamepad =================
+    [StructLayout(LayoutKind.Sequential)]
+    struct XPAD
+    {
+        public uint Packet;
+        public ushort Buttons;
+        public byte LT, RT;
+        public short LX, LY, RX, RY;
+    }
+
+    [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
+    static extern int XGet14(int i, out XPAD s);
+
+    [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")]
+    static extern int XGet91(int i, out XPAD s);
+
+    Timer padTimer;
+    int xMode, padSlot = -1, padIdle = 25, padPrev, padDirPrev;
+    int[] padRep = new int[4];
+    object padObj;
+    bool padActive, padFromPad;
+    Point padMouse;
+
+    int XGetState(int i, out XPAD st)
+    {
+        st = new XPAD();
+        if (xMode < 0) return -1;
+        try
+        {
+            if (xMode == 2) return XGet91(i, out st);
+            return XGet14(i, out st);
+        }
+        catch (DllNotFoundException)
+        {
+            if (xMode == 0) { xMode = 2; return XGetState(i, out st); }
+            xMode = -1;
+            return -1;
+        }
+        catch (EntryPointNotFoundException) { xMode = -1; return -1; }
+        catch { xMode = -1; return -1; }
+    }
+
+    void PadTick(object sender, EventArgs ev)
+    {
+        if (!padOn || xMode < 0) return;
+        var f = FindForm();
+        if (f == null || Form.ActiveForm != f || f.WindowState == FormWindowState.Minimized) return;
+        XPAD st;
+        if (padSlot < 0)
+        {
+            if (++padIdle < 25) return;               // look for a pad about every 1.5 s only
+            padIdle = 0;
+            for (int i = 0; i < 4; i++)
+                if (XGetState(i, out st) == 0) { padSlot = i; break; }
+            if (padSlot < 0) return;
+            padPrev = 0; padDirPrev = 0;
+            Toast("Manette détectée", "Croix : naviguer  •  A : lancer  •  B : retour");
+        }
+        if (XGetState(padSlot, out st) != 0) { padSlot = -1; padIdle = 25; return; }
+        int b = st.Buttons;
+        int dirs = 0;
+        if ((b & 1) != 0 || st.LY > 16000) dirs |= 1;
+        if ((b & 2) != 0 || st.LY < -16000) dirs |= 2;
+        if ((b & 4) != 0 || st.LX < -16000) dirs |= 4;
+        if ((b & 8) != 0 || st.LX > 16000) dirs |= 8;
+        int now = Environment.TickCount;
+        padFromPad = true;
+        for (int k = 0; k < 4; k++)
+        {
+            int bit = 1 << k;
+            if ((dirs & bit) == 0) { padRep[k] = 0; continue; }
+            bool fire = false;
+            if ((padDirPrev & bit) == 0) { fire = true; padRep[k] = now + 380; }
+            else if (now - padRep[k] >= 0) { fire = true; padRep[k] = now + 130; }
+            if (fire) PadKey(k);
+        }
+        padDirPrev = dirs;
+        int pressed = b & ~padPrev;
+        padPrev = b;
+        if ((pressed & 0x1000) != 0) PadKey(4);       // A
+        if ((pressed & 0x2000) != 0) PadKey(5);       // B
+        if ((pressed & 0x4000) != 0) PadKey(6);       // X
+        if ((pressed & 0x8000) != 0) PadKey(7);       // Y
+        if ((pressed & 0x0100) != 0) PadKey(8);       // LB
+        if ((pressed & 0x0200) != 0) PadKey(9);       // RB
+        if ((pressed & 0x0010) != 0) PadKey(10);      // Start
+        if ((pressed & 0x0020) != 0) PadKey(11);      // Back
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        try
+        {
+            if (srchBox != null && srchBox.Focused)
+            {
+                if (keyData == Keys.Down) { padFromPad = false; Focus(); PadKey(1); return true; }
+            }
+            else if (!TextFocus())
+            {
+                int k = -1;
+                switch (keyData)
+                {
+                    case Keys.Up: k = 0; break;
+                    case Keys.Down: k = 1; break;
+                    case Keys.Left: k = 2; break;
+                    case Keys.Right: k = 3; break;
+                    case Keys.Enter: k = 4; break;
+                    case Keys.Escape: k = 5; break;
+                }
+                if (k >= 0)
+                {
+                    padFromPad = false;
+                    if (PadKey(k)) return true;
+                }
+            }
+        }
+        catch { }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    void CloseAllPop()
+    {
+        CloseLink();
+        setOpen = false; rSet = Rectangle.Empty;
+        binOpen = false; LayoutBinPop();
+        palGrp = null;
+        Invalidate();
+    }
+
+    // 0 up, 1 down, 2 left, 3 right, 4 accept, 5 back, 6 favourite, 7 roulette, 8 / 9 tabs, 10 settings, 11 recap
+    bool PadKey(int k)
+    {
+        if (edTb != null) return false;
+        padActive = true; padMouse = mouse;
+        if (hubOpen)
+        {
+            if (k == 5 || k == 11) CloseHub();
+            else if (k == 2 || k == 8) SetHubPage((hubPage + 2) % 3);
+            else if (k == 3 || k == 9) SetHubPage((hubPage + 1) % 3);
+            else if (k == 0 || k == 1)
+            {
+                if (hubPage == 1) { hubSy = Math.Max(0, Math.Min(hubMax, hubSy + (k == 1 ? 60 : -60))); Invalidate(rHubP); }
+            }
+            else if (k == 4 && hubPage == 2) CopyCard();
+            return true;
+        }
+        if (scanOpen)
+        {
+            if (k == 5) { scanOpen = false; Invalidate(); }
+            else if (k == 4 && CheckedCount() > 0) AddCands();
+            return true;
+        }
+        if (setOpen || linkOpen || profOpen || binOpen || palGrp != null)
+        {
+            if (k == 5 || k == 10) CloseAllPop();
+            return true;
+        }
+        switch (k)
+        {
+            case 0: MovePad(0, -1); break;
+            case 1: MovePad(0, 1); break;
+            case 2: MovePad(-1, 0); break;
+            case 3: MovePad(1, 0); break;
+            case 4: PadAccept(); break;
+            case 5:
+                if (Filtering()) ClearFilters();
+                else if (tab == 1) SetTab(0);
+                else return false;
+                break;
+            case 6:
+                {
+                    var fa = padObj as App;
+                    if (fa == null) fa = detailApp;
+                    if (fa != null) { fa.Fav = !fa.Fav; Relayout(); Save(); }
+                }
+                break;
+            case 7: Spin(); break;
+            case 8: SetTab(0); break;
+            case 9: SetTab(1); break;
+            case 10: ToggleSettings(); break;
+            case 11: ToggleHub(); break;
+        }
+        Invalidate();
+        return true;
+    }
+
+    void PadAccept()
+    {
+        var a = padObj as App;
+        if (a != null && apps.Contains(a)) { Launch(a); return; }
+        var c = padObj as PlatCard;
+        if (c != null && homePlats.Contains(c)) { padObj = null; OpenPlat(c); }
+    }
+
+    void MovePad(int dx, int dy)
+    {
+        var cand = new List<KeyValuePair<Rectangle, object>>();
+        if (tab == 0) foreach (var c in homePlats) cand.Add(new KeyValuePair<Rectangle, object>(c.R, c));
+        foreach (var a in apps) if (!a.Rect.IsEmpty && !a.Lift) cand.Add(new KeyValuePair<Rectangle, object>(a.Rect, a));
+        if (cand.Count == 0) return;
+        int ci = -1;
+        for (int i = 0; i < cand.Count; i++) if (cand[i].Value == padObj) { ci = i; break; }
+        if (ci < 0)
+        {
+            int best = 0;
+            bool found = false;
+            for (int i = 0; i < cand.Count; i++)
+                if (cand[i].Value == detailApp) { best = i; found = true; break; }
+            if (!found)
+                for (int i = 1; i < cand.Count; i++)
+                {
+                    var r = cand[i].Key; var b0 = cand[best].Key;
+                    if (r.Y < b0.Y || (r.Y == b0.Y && r.X < b0.X)) best = i;
+                }
+            padObj = cand[best].Value;
+            PadFocusChanged();
+            return;
+        }
+        var cr = cand[ci].Key;
+        float cx = cr.X + cr.Width / 2f, cy = cr.Y + cr.Height / 2f;
+        int bi = -1;
+        float bs = float.MaxValue;
+        for (int i = 0; i < cand.Count; i++)
+        {
+            if (i == ci) continue;
+            var r = cand[i].Key;
+            float px = r.X + r.Width / 2f - cx, py = r.Y + r.Height / 2f - cy;
+            float along = dx != 0 ? px * dx : py * dy;
+            float across = dx != 0 ? Math.Abs(py) : Math.Abs(px);
+            if (along < 8f) continue;
+            float sc = along + across * 2.5f;
+            if (sc < bs) { bs = sc; bi = i; }
+        }
+        if (bi < 0) return;
+        padObj = cand[bi].Value;
+        PadFocusChanged();
+    }
+
+    void PadFocusChanged()
+    {
+        var a = padObj as App;
+        if (a != null) { SetSel(a); EnsureVisible(a); }
+        else
+        {
+            var c = padObj as PlatCard;
+            if (c != null && scroll)
+            {
+                if (c.R.Y - sy < rView.Y) sy = c.R.Y - rView.Y - 8;
+                else if (c.R.Bottom - sy > rView.Bottom) sy = c.R.Bottom - rView.Bottom + 8;
+                sy = Math.Max(0, Math.Min(maxSy, sy));
+            }
+        }
+        Invalidate();
+    }
+
+    void DrawPadRing(Graphics g)
+    {
+        if (!padActive || padObj == null || hubOpen) return;
+        Rectangle r;
+        var a = padObj as App;
+        if (a != null)
+        {
+            if (a.Rect.IsEmpty || !apps.Contains(a)) return;
+            r = Rectangle.Inflate(a.Rect, -3, -3);
+        }
+        else
+        {
+            var c = padObj as PlatCard;
+            if (c == null || tab != 0 || !homePlats.Contains(c)) return;
+            r = Rectangle.Inflate(c.R, 4, 4);
+        }
+        var st = g.Save();
+        if (scroll) g.SetClip(rView, CombineMode.Intersect);
+        g.TranslateTransform(0, -sy);
+        using (var p = RA(r, 5))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(22, Gold))) g.FillPath(b, p);
+            using (var pen = new Pen(Gold, 2.5f)) g.DrawPath(pen, p);
+        }
+        g.Restore(st);
+        if (padFromPad)
+        {
+            string h = "A Lancer    B Retour    X Favori    Y Roulette    LB / RB Onglets    Début Réglages";
+            float hw = MeasW(h, fS) + 24f;
+            int mainW = Math.Max(200, VW - sideW);
+            if (hw < mainW - 2 * M)
+            {
+                var hr = new Rectangle((int)((mainW - hw) / 2f), VH - 34, (int)hw, 24);
+                using (var p = RA(hr, 5))
+                {
+                    using (var b = new SolidBrush(Color.FromArgb(235, cBar))) g.FillPath(b, p);
+                    using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+                }
+                Txt(g, h, fS, cSub, hr, sfCM);
+            }
+        }
+    }
+
+    // ================= profile export / import =================
+    Rectangle rExp, rImp, rSwPad;
+
+    static bool IsPlp(string f)
+    {
+        return string.Equals(Path.GetExtension(f), ".plp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    void LayoutSetV4(int x, int w, int y0)
+    {
+        int ix = x + 16, iw = w - 32, bw = (iw - 8) / 2;
+        rExp = new Rectangle(ix, y0 + 674, bw, 34);
+        rImp = new Rectangle(ix + bw + 8, y0 + 674, iw - bw - 8, 34);
+        rSwPad = new Rectangle(x + w - 16 - 44, y0 + 748, 44, 26);
+    }
+
+    void DrawSetBtn(Graphics g, Rectangle r, string t)
+    {
+        using (var p = RA(r, 10))
+        {
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.08f))) g.FillPath(b, p);
+            using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, t, fN, cText, r, sfCM);
+    }
+
+    void DrawSetV4(Graphics g, int ix, int iw, int y0)
+    {
+        Txt(g, "Profil et sauvegarde", fB, cText, new RectangleF(ix, y0 + 650, iw, 20), sfLM);
+        DrawSetBtn(g, rExp, "Exporter mon profil");
+        DrawSetBtn(g, rImp, "Importer un profil");
+        Txt(g, profMsg ?? "Changer de PC : exporte ici, importe là-bas.", fS, cSub, new RectangleF(ix, y0 + 710, iw, 34), sfLW);
+        Txt(g, "Mode manette / clavier", fN, cText, new RectangleF(ix, y0 + 748, iw - 56, 26), sfLM);
+        DrawMiniSw(g, rSwPad, padOn);
+    }
+
+    bool SetV4Click(Point pt)
+    {
+        if (rExp.Contains(pt)) { ExportProfile(); return true; }
+        if (rImp.Contains(pt)) { ImportDialog(); return true; }
+        if (rSwPad.Contains(pt))
+        {
+            padOn = !padOn;
+            if (padOn) padTimer.Start(); else padTimer.Stop();
+            return true;
+        }
+        return false;
+    }
+
+    void ExportProfile()
+    {
+        string f;
+        using (var d = new SaveFileDialog())
+        {
+            d.Filter = "Profil PLauncher|*.plp";
+            d.FileName = "PLauncher-profil-" + DateTime.Now.ToString("yyyyMMdd") + ".plp";
+            d.Title = "Exporter mon profil";
+            if (d.ShowDialog() != DialogResult.OK) return;
+            f = d.FileName;
+        }
+        try
+        {
+            var o = new List<string>();
+            o.Add("PLP1|" + Ver + "|" + Environment.UserName.Replace('|', ' ') + "|" + created);
+            foreach (var a in apps)
+            {
+                o.Add("A|" + a.Exe + "|" + (a.Png ?? "") + "|" + (a.Title ?? "") + "|" + a.Launches + "|" + a.LastRun + "|" +
+                      a.PlaySec + "|" + a.Added + "|0|0|" + (a.Fav ? "1" : "0") + "|" + (a.Plat ?? "") + "|" + a.FirstRun);
+                if (a.Png != null && File.Exists(a.Png))
+                    o.Add("I|" + a.Exe + "|" + Convert.ToBase64String(File.ReadAllBytes(a.Png)));
+            }
+            foreach (var kv in metas)
+            {
+                var m = kv.Value;
+                o.Add("M|" + kv.Key.Replace('|', ' ') + "|" + string.Join(";", m.Tags.ToArray()) + "|" + (m.Done ? "1" : "0") + "|" +
+                      m.Goal.Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                      m.Note.Replace('|', '/').Replace("\r\n", "\n").Replace('\r', '\n').Replace('\n', '¶'));
+            }
+            foreach (var dk in dayLog)
+                foreach (var kv in dk.Value) o.Add("D|" + dk.Key + "|" + kv.Key.Replace('|', ' ') + "|" + kv.Value);
+            foreach (var kv in achDone) o.Add("K|" + kv.Key + "|" + kv.Value);
+            if (File.Exists(perfFile)) foreach (var l in File.ReadAllLines(perfFile)) if (l.Length > 0) o.Add("P|" + l);
+            if (File.Exists(avatarPath)) o.Add("V|" + Convert.ToBase64String(File.ReadAllBytes(avatarPath)));
+            if (File.Exists(bgPath)) o.Add("B|" + Convert.ToBase64String(File.ReadAllBytes(bgPath)));
+            File.WriteAllLines(f, o.ToArray(), new UTF8Encoding(false));
+            profMsg = "Profil exporté : " + Path.GetFileName(f);
+            Toast("Profil exporté", Path.GetFileName(f));
+        }
+        catch
+        {
+            profMsg = "Export impossible.";
+            Toast("Export impossible", "Vérifie l'emplacement choisi");
+        }
+        Invalidate();
+    }
+
+    void ImportDialog()
+    {
+        using (var d = new OpenFileDialog())
+        {
+            d.Filter = "Profil PLauncher|*.plp|Tous les fichiers|*.*";
+            d.Title = "Importer un profil";
+            if (d.ShowDialog() == DialogResult.OK) ImportProfile(d.FileName);
+        }
+    }
+
+    static void MergeApp(App loc, string[] p)
+    {
+        long v;
+        int li;
+        if (int.TryParse(p[3], out li) && li > loc.Launches) loc.Launches = li;
+        if (long.TryParse(p[4], out v) && v > loc.LastRun) loc.LastRun = v;
+        if (long.TryParse(p[5], out v) && v > loc.PlaySec) loc.PlaySec = v;
+        if (p.Length > 11 && long.TryParse(p[11], out v) && v > 0 && (loc.FirstRun == 0 || v < loc.FirstRun)) loc.FirstRun = v;
+        if (p.Length > 9 && p[9] == "1") loc.Fav = true;
+        if (p.Length > 10 && p[10] != "" && loc.Plat == null) loc.Plat = p[10];
+        if (loc.Title == null && p.Length > 2 && p[2] != "") loc.Title = p[2];
+    }
+
+    // merge (never overwrite): importing the same file twice changes nothing
+    void ImportProfile(string file)
+    {
+        string[] lines;
+        try { lines = File.ReadAllLines(file, Encoding.UTF8); }
+        catch
+        {
+            profMsg = "Fichier illisible.";
+            Toast("Import impossible", "Fichier illisible");
+            return;
+        }
+        if (lines.Length == 0 || !lines[0].StartsWith("PLP1|"))
+        {
+            profMsg = "Ce fichier n'est pas un profil PLauncher.";
+            Toast("Import impossible", "Ce n'est pas un profil PLauncher");
+            return;
+        }
+        var byExe = new Dictionary<string, App>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, App>();
+        foreach (var a in apps)
+        {
+            byExe[a.Exe] = a;
+            string k = Norm(a.Label);
+            if (k.Length > 0 && !byName.ContainsKey(k)) byName[k] = a;
+        }
+        var icons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var l in lines)
+            if (l.StartsWith("I|"))
+            {
+                var q = l.Substring(2).Split('|');
+                if (q.Length >= 2) icons[q[0]] = q[1];
+            }
+        var map = new Dictionary<string, App>(StringComparer.OrdinalIgnoreCase);
+        int merged = 0, added = 0, missing = 0;
+        foreach (var l in lines)
+        {
+            if (!l.StartsWith("A|")) continue;
+            try
+            {
+                var p = l.Substring(2).Split('|');
+                if (p.Length < 7 || p[0].Length == 0) continue;
+                string title = p.Length > 2 && p[2] != "" ? p[2] : Path.GetFileNameWithoutExtension(p[0]);
+                App loc;
+                if (!byExe.TryGetValue(p[0], out loc))
+                {
+                    if (!byName.TryGetValue(Norm(title), out loc)) loc = null;
+                }
+                bool isNew = false;
+                if (loc == null)
+                {
+                    if (!File.Exists(p[0])) { missing++; continue; }
+                    loc = new App();
+                    loc.Exe = p[0]; loc.Added = DateTime.UtcNow.Ticks; loc.Plat = GuessPlat(p[0]);
+                    apps.Add(loc);
+                    byExe[loc.Exe] = loc;
+                    isNew = true; added++;
+                }
+                else merged++;
+                map[p[0]] = loc;
+                MergeApp(loc, p);
+                bool newIcon = false;
+                string b64;
+                if (loc.Png == null && icons.TryGetValue(p[0], out b64) && b64.Length > 0)
+                {
+                    try
+                    {
+                        string dest = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".png");
+                        File.WriteAllBytes(dest, Convert.FromBase64String(b64));
+                        loc.Png = dest;
+                        newIcon = true;
+                    }
+                    catch { }
+                }
+                if (isNew || newIcon) LoadImg(loc);
+            }
+            catch { }
+        }
+        var perfKeys = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (File.Exists(perfFile))
+                foreach (var l in File.ReadAllLines(perfFile))
+                {
+                    var q = l.Split('|');
+                    if (q.Length > 1) perfKeys[q[0] + "|" + q[1]] = true;
+                }
+        }
+        catch { }
+        var perfAdd = new List<string>();
+        foreach (var l in lines)
+        {
+            try
+            {
+                if (l.StartsWith("M|"))
+                {
+                    var p = l.Substring(2).Split('|');
+                    App loc;
+                    if (p.Length < 5 || !map.TryGetValue(p[0], out loc)) continue;
+                    var m = GetMeta(loc, true);
+                    foreach (var t in p[1].Split(';'))
+                    {
+                        string ct = CleanTag(t);
+                        if (ct.Length > 0 && !m.Has(ct)) m.Tags.Add(ct);
+                    }
+                    if (p[2] == "1") m.Done = true;
+                    if (m.Goal.Length == 0) m.Goal = p[3];
+                    if (m.Note.Length == 0) m.Note = p[4].Replace('¶', '\n');
+                }
+                else if (l.StartsWith("D|"))
+                {
+                    var p = l.Substring(2).Split('|');
+                    int day; long sec; App loc;
+                    if (p.Length >= 3 && int.TryParse(p[0], out day) && long.TryParse(p[2], out sec) && map.TryGetValue(p[1], out loc))
+                        MaxDay(day, loc.Exe, sec);
+                }
+                else if (l.StartsWith("K|"))
+                {
+                    var p = l.Substring(2).Split('|');
+                    long tk;
+                    if (p.Length >= 2 && long.TryParse(p[1], out tk) && !achDone.ContainsKey(p[0])) achDone[p[0]] = tk;
+                }
+                else if (l.StartsWith("P|"))
+                {
+                    var p = l.Substring(2).Split('|');
+                    App loc;
+                    if (p.Length < 8 || !map.TryGetValue(p[0], out loc)) continue;
+                    string key = loc.Exe.Replace('|', ' ') + "|" + p[1];
+                    if (perfKeys.ContainsKey(key)) continue;
+                    perfKeys[key] = true;
+                    p[0] = loc.Exe.Replace('|', ' ');
+                    perfAdd.Add(string.Join("|", p));
+                }
+                else if (l.StartsWith("V|") && avatar == null)
+                {
+                    File.WriteAllBytes(avatarPath, Convert.FromBase64String(l.Substring(2)));
+                    using (var s = File.OpenRead(avatarPath))
+                    using (var t = new Bitmap(s)) avatar = new Bitmap(t);
+                }
+                else if (l.StartsWith("B|") && bgSrc == null)
+                {
+                    string tmp = Path.Combine(dir, "bgimp.tmp");
+                    File.WriteAllBytes(tmp, Convert.FromBase64String(l.Substring(2)));
+                    SetBg(tmp);
+                    try { File.Delete(tmp); } catch { }
+                }
+            }
+            catch { }
+        }
+        try
+        {
+            if (perfAdd.Count > 0)
+                File.AppendAllText(perfFile, string.Join(Environment.NewLine, perfAdd.ToArray()) + Environment.NewLine);
+        }
+        catch { }
+        tagCache = null;
+        SaveDays(); SaveMeta(); SaveAch();
+        RankAll(); Relayout(); Save();
+        CheckAch();
+        profMsg = merged + " fusionné(s), " + added + " ajouté(s)" +
+                  (missing > 0 ? ", " + missing + " introuvable(s) : lance la recherche des jeux puis réimporte le même fichier." : ".");
+        Toast("Profil importé", merged + " fusionnés  •  " + added + " ajoutés" + (missing > 0 ? "  •  " + missing + " introuvables" : ""));
+        Invalidate();
+    }
+}
+
+// ======================= v0.0.5 : online update check =======================
+partial class Canvas
+{
+    // Direct link to the published PLauncher.cs (GitHub "raw" link, Dropbox ?dl=1 link, ...). Edit this one line.
+    const string UpdUrl = "https://raw.githubusercontent.com/caylloux-ux/plauncher/main/PLauncher.cs";
+    static readonly string updDir = Path.Combine(dir, "upd");
+    static readonly string updUrlFile = Path.Combine(dir, "update_url.txt");
+
+    string remVer, remErr, remAsked;
+    bool remBusy, updAuto;
+    Timer chkTimer;
+    Rectangle rUpdB, rUpdBtn;
+
+    static string EffUrl()
+    {
+        try
+        {
+            if (File.Exists(updUrlFile))
+            {
+                string u = File.ReadAllText(updUrlFile).Trim();
+                if (u.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return u;
+            }
+        }
+        catch { }
+        return UpdUrl;
+    }
+
+    void InitV5()
+    {
+        try { if (Directory.Exists(updDir)) foreach (var f in Directory.GetFiles(updDir)) File.Delete(f); } catch { }
+        chkTimer = new Timer();
+        chkTimer.Interval = 6000;
+        chkTimer.Tick += (s, e) =>
+        {
+            chkTimer.Interval = 6 * 3600 * 1000;
+            CheckRemote();
+        };
+        chkTimer.Start();
+    }
+
+    static byte[] FetchBytes(string url)
+    {
+        try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; } catch { }
+        var rq = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url + (url.IndexOf('?') < 0 ? "?" : "&") + "t=" + DateTime.UtcNow.Ticks);
+        rq.Timeout = 15000;
+        rq.ReadWriteTimeout = 30000;
+        rq.UserAgent = "PLauncher/" + Ver;
+        using (var rs = rq.GetResponse())
+        using (var st = rs.GetResponseStream())
+        using (var ms = new MemoryStream())
+        {
+            var buf = new byte[65536];
+            int n;
+            while ((n = st.Read(buf, 0, buf.Length)) > 0)
+            {
+                ms.Write(buf, 0, n);
+                if (ms.Length > 8000000) return null;
+            }
+            return ms.ToArray();
+        }
+    }
+
+    // returns the version found in a downloaded PLauncher.cs, or null if it does not look like one
+    static string VerOf(byte[] data)
+    {
+        if (data == null || data.Length < 1000) return null;
+        string text = Encoding.UTF8.GetString(data);
+        if (text.IndexOf("class Canvas", StringComparison.Ordinal) < 0 || text.IndexOf("PLauncher", StringComparison.Ordinal) < 0) return null;
+        return Rx1(text, "const string Ver = \"([^\"]+)\"");
+    }
+
+    void CheckRemote()
+    {
+        string url = EffUrl();
+        if (remBusy || updBusy || url.IndexOf("VOTRE_", StringComparison.Ordinal) >= 0) return;
+        remBusy = true;
+        var th = new System.Threading.Thread(() =>
+        {
+            string nv = null;
+            try { nv = VerOf(FetchBytes(url)); } catch { }
+            try { BeginInvoke((Action)(() => RemoteChecked(nv))); } catch { }
+        });
+        th.IsBackground = true;
+        th.Priority = System.Threading.ThreadPriority.BelowNormal;
+        th.Start();
+    }
+
+    void RemoteChecked(string nv)
+    {
+        remBusy = false;
+        Version vn, vc;
+        if (nv != null && Version.TryParse(nv, out vn) && Version.TryParse(Ver, out vc) && vn > vc)
+        {
+            remVer = nv; updErr = false;
+            if (remAsked != nv)
+            {
+                remAsked = nv;
+                Toast("Mise à jour disponible", "v" + nv + " : volet de droite");
+            }
+        }
+        else remVer = null;
+        Relayout();
+    }
+
+    void InstallRemote()
+    {
+        if (remBusy || updBusy) return;
+        string url = EffUrl();
+        remBusy = true; remErr = null; updErr = false; updMsg = null;
+        Invalidate(rSide);
+        var th = new System.Threading.Thread(() =>
+        {
+            byte[] data = null;
+            try { data = FetchBytes(url); } catch { }
+            try { BeginInvoke((Action)(() => RemoteDownloaded(data))); } catch { }
+        });
+        th.IsBackground = true;
+        th.Start();
+    }
+
+    void RemoteDownloaded(byte[] data)
+    {
+        remBusy = false;
+        if (VerOf(data) == null) { remErr = "Téléchargement impossible. Réessaie plus tard."; Invalidate(rSide); return; }
+        try
+        {
+            Directory.CreateDirectory(updDir);
+            string f = Path.Combine(updDir, "PLauncher_" + Guid.NewGuid().ToString("N") + ".cs");
+            File.WriteAllBytes(f, data);
+            updAuto = true;
+            StartUpdate(f);
+        }
+        catch { remErr = "Impossible d'enregistrer la mise à jour."; }
+        Invalidate(rSide);
+    }
+
+    bool UpdShown() { return remVer != null || remBusy || updBusy || remErr != null; }
+
+    Rectangle UpdBannerRect()
+    {
+        var S = rSide;
+        if (S.Width <= 0 || !UpdShown()) return Rectangle.Empty;
+        return new Rectangle(S.X + 12, S.Bottom - 104, S.Width - 24, 92);
+    }
+
+    bool UpdHot(Point pt)
+    {
+        var r = UpdBannerRect();
+        return !r.IsEmpty && !remBusy && !updBusy && rUpdBtn.Contains(pt);
+    }
+
+    bool UpdBannerClick(Point pt)
+    {
+        var r = UpdBannerRect();
+        if (r.IsEmpty || !r.Contains(pt)) return false;
+        if (rUpdBtn.Contains(pt) && !remBusy && !updBusy) InstallRemote();
+        return true;
+    }
+
+    void DrawUpdBanner(Graphics g)
+    {
+        var r = UpdBannerRect();
+        rUpdB = r;
+        if (r.IsEmpty) { rUpdBtn = Rectangle.Empty; return; }
+        string err = remErr ?? (updErr ? updMsg : null);
+        bool busy = remBusy || updBusy;
+        using (var p = RA(r, 5))
+        {
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var b = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(b, p);
+            using (var pen = new Pen(Gold, 1.5f)) g.DrawPath(pen, p);
+        }
+        string title = err != null ? "Mise à jour échouée" : (busy ? (remBusy ? "Téléchargement…" : "Compilation en cours…") : "Mise à jour disponible");
+        Txt(g, title, fB, err != null ? Color.FromArgb(226, 100, 100) : Gold, new RectangleF(r.X + 12, r.Y + 8, r.Width - 24, 18), sfLM);
+        string sub = err != null ? err : (busy ? "Ne ferme pas PLauncher" : "v" + Ver + "  →  v" + remVer);
+        Txt(g, sub, fS, cSub, new RectangleF(r.X + 12, r.Y + 28, r.Width - 24, 30), sfLW);
+        if (busy) { rUpdBtn = Rectangle.Empty; return; }
+        rUpdBtn = new Rectangle(r.X + 12, r.Bottom - 38, r.Width - 24, 28);
+        using (var p = RA(rUpdBtn, 5))
+        using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+        Txt(g, err != null ? "Réessayer" : "Télécharger et installer", fB, Color.FromArgb(40, 30, 0), rUpdBtn, sfCM);
+    }
+}
+
+class Host : Form
+{
+    public Canvas C;
+
+    public void Bring()
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        TopMost = true; TopMost = false;
+        Activate();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        // WM_DEVICECHANGE / DBT_DEVICEARRIVAL for a volume (USB stick)
+        if (m.Msg == 0x0219 && C != null && C.UsbOn && m.WParam.ToInt32() == 0x8000)
+        {
+            try
+            {
+                if (Marshal.ReadInt32(m.LParam, 4) == 2 && (Marshal.ReadInt16(m.LParam, 16) & 1) == 0 &&
+                    C.HasRemovable(Marshal.ReadInt32(m.LParam, 12)))
+                    BeginInvoke(new Action(Bring));
+            }
+            catch { }
+        }
+        base.WndProc(ref m);
+    }
+}
+
+static class Program
+{
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindow(string cls, string title);
+
+    [DllImport("user32.dll")]
+    static extern bool ShowWindow(IntPtr h, int cmd);
+
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr h);
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        bool restart = false, mini = false;
+        foreach (var a in args)
+        {
+            if (a == "/restart") restart = true;
+            else if (a == "/min") mini = true;
+        }
+        // one instance only (after a self-update the new exe waits for the old one to exit)
+        System.Threading.Mutex mx = null;
+        try
+        {
+            mx = new System.Threading.Mutex(false, "Local\\PLauncher_SingleInstance");
+            bool got;
+            try { got = mx.WaitOne(restart ? 6000 : 0); }
+            catch (System.Threading.AbandonedMutexException) { got = true; }
+            if (!got)
+            {
+                IntPtr h = FindWindow(null, "PLauncher");
+                if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
+                return;
+            }
+        }
+        catch { }
+        try { SetProcessDPIAware(); } catch { }
+        Application.EnableVisualStyles();
+        float k = 1f;
+        try { using (var gd = Graphics.FromHwnd(IntPtr.Zero)) k = Math.Max(1f, gd.DpiX / 96f); } catch { }
+        var f = new Host();
+        f.AutoScaleMode = AutoScaleMode.None;
+        f.Text = "PLauncher";
+        f.ClientSize = new Size((int)(1100 * k), (int)(680 * k));
+        f.MinimumSize = new Size((int)(720 * k), (int)(540 * k));
+        f.StartPosition = FormStartPosition.CenterScreen;
+        f.BackColor = Color.FromArgb(16, 16, 16);
+        if (mini) f.WindowState = FormWindowState.Minimized;
+        Icon ic = null;
+        try { ic = Icon.ExtractAssociatedIcon(Application.ExecutablePath); f.Icon = ic; } catch { }
+        var c = new Canvas(ic);
+        c.Dock = DockStyle.Fill;
+        f.C = c;
+        f.Controls.Add(c);
+        Application.Run(f);
+        GC.KeepAlive(mx);
+    }
+}
