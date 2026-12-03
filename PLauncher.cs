@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyFileVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
+[assembly: AssemblyFileVersion("0.1.2.0")]
 
 class App
 {
@@ -3078,7 +3078,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.1.1";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.1.2";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -10036,7 +10036,7 @@ partial class Canvas
     bool[,] phoneQr;
     string phoneAddr;
     System.Net.Sockets.TcpListener phoneSrv;
-    Rectangle rPhone, rPhClose, rPhNew, rPhSw, rPhoneBtn;
+    Rectangle rPhone, rPhClose, rPhNew, rPhSw, rPhoneBtn, rPhRem;
 
     void InitPhone()
     {
@@ -10047,15 +10047,19 @@ partial class Canvas
                 var p = File.ReadAllText(phoneFile).Trim().Split('|');
                 phoneOn = p.Length > 0 && p[0] == "1";
                 if (p.Length > 1 && p[1].Length >= 16) phoneTok = p[1];
+                if (p.Length > 2 && NormCode(p[2]) != null) syncCode = NormCode(p[2]);
+                if (p.Length > 3 && p[3] == "0") syncRemote = false;
             }
         }
         catch { }
+        if (phoneTok != null && syncCode == null) { syncCode = NewCode(); SavePhone(); }
         if (phoneOn && phoneTok != null) PhoneStart();
+        SyncInit();
     }
 
     void SavePhone()
     {
-        try { File.WriteAllText(phoneFile, (phoneOn ? "1" : "0") + "|" + (phoneTok ?? "")); } catch { }
+        try { File.WriteAllText(phoneFile, (phoneOn ? "1" : "0") + "|" + (phoneTok ?? "") + "|" + (syncCode ?? "") + "|" + (syncRemote ? "1" : "0")); } catch { }
     }
 
     static bool PrivateIp(System.Net.IPAddress a)
@@ -10448,7 +10452,9 @@ partial class Canvas
     bool DoneOf(App a) { var m = GetMeta(a, false); return m != null && m.Done; }
     string NoteOf(App a) { var m = GetMeta(a, false); return m == null ? "" : m.Note; }
 
-    string BuildPhoneJson()
+    string BuildPhoneJson() { return BuildPhoneJson(false); }
+
+    string BuildPhoneJson(bool lean)
     {
         LoadChat();
         double totRam = TotalRamMb();
@@ -10481,10 +10487,23 @@ partial class Canvas
         sb.Append("],\"apps\":[");
         var list = new List<App>(apps);
         list.Sort((x, y) => y.PlaySec.CompareTo(x.PlaySec));
+        if (lean)
+        {
+            // small snapshot for the relay: favourites, recent games, then the most played
+            var pick = new List<App>();
+            var seenA = new HashSet<App>();
+            var rec = new List<App>(list);
+            rec.Sort((x, y) => y.LastRun.CompareTo(x.LastRun));
+            int rc = 0;
+            foreach (var a in list) if (a.Fav && pick.Count < 100 && seenA.Add(a)) pick.Add(a);
+            foreach (var a in rec) { if (rc >= 30 || pick.Count >= 100) break; if (a.LastRun > 0 && seenA.Add(a)) { pick.Add(a); rc++; } }
+            foreach (var a in list) if (pick.Count < 100 && seenA.Add(a)) pick.Add(a);
+            list = pick;
+        }
         int n = 0;
         foreach (var a in list)
         {
-            if (n >= 400) break;
+            if (n >= (lean ? 100 : 400)) break;
             double ram = 0, cpu = 0, gpu = -1; int sess = 0, lvl = -1;
             if (n < 60 && a.PlaySec > 0)
             {
@@ -10493,7 +10512,7 @@ partial class Canvas
             }
             if (n > 0) sb.Append(',');
             sb.Append("{\"n\":").Append(JS(a.Label)).Append(",\"sec\":").Append(a.PlaySec).Append(",\"runs\":").Append(a.Launches)
-              .Append(",\"id\":").Append(JS(PId(a))).Append(",\"last\":").Append(a.LastRun).Append(",\"ic\":").Append(IconStamp(a))
+              .Append(",\"id\":").Append(JS(PId(a))).Append(",\"last\":").Append(a.LastRun > 0 ? (a.LastRun - 621355968000000000L) / 10000000L : 0L).Append(",\"ic\":").Append(IconStamp(a))
               .Append(",\"fav\":").Append(a.Fav ? 1 : 0).Append(",\"plat\":").Append(JS(a.Plat ?? "")).Append(",\"lvl\":").Append(lvl)
               .Append(",\"tags\":").Append(TagsJson(a)).Append(",\"goal\":").Append(JS(GoalOf(a))).Append(",\"done\":").Append(DoneOf(a) ? 1 : 0)
               .Append(",\"note\":").Append(JS(NoteOf(a).Replace("\n", "\u00b6")))
@@ -10510,17 +10529,163 @@ partial class Canvas
         return sb.ToString();
     }
 
+    // ================= remote sync through the message relay (fallback when the phone can not reach the PC directly) =================
+    string syncCode;
+    bool syncRemote = true, syncBusy;
+    ChatRoom syncRoom;
+    long syncAfter, syncActiveUntil, syncPubAt;
+    Timer syncTimer;
+    HashSet<string> syncSeen = new HashSet<string>();
+    static readonly string syncAfterFile = Path.Combine(dir, "syncafter.txt");
+
+    void SyncInit()
+    {
+        try { if (File.Exists(syncAfterFile)) long.TryParse(File.ReadAllText(syncAfterFile).Trim(), out syncAfter); } catch { }
+        syncTimer = new Timer();
+        syncTimer.Interval = 25000;
+        syncTimer.Tick += (s, e) => SyncTick();
+        syncTimer.Start();
+    }
+
+    // idle: one cheap check every 2 min; while a phone is asking: every 15 s
+    void SyncTick()
+    {
+        bool active = DateTime.UtcNow.Ticks < syncActiveUntil;
+        syncTimer.Interval = active ? 15000 : 120000;
+        if (!phoneOn || !syncRemote || lite || syncBusy || syncCode == null) return;
+        if (chatUrl == null) { ResolveChatUrl(); return; }
+        if (syncRoom == null) syncRoom = MakeRoom(syncCode, "sync");
+        if (syncRoom == null) return;
+        syncBusy = true;
+        string url = chatUrl;
+        var room = syncRoom;
+        long after = syncAfter;
+        var th = new System.Threading.Thread(() =>
+        {
+            var got = new List<string>();
+            long last = after;
+            bool ok = false;
+            try
+            {
+                for (int round = 0; round < 4; round++)
+                {
+                    byte[] b = FetchBytes(url + "?room=" + room.Rid + "&after=" + last);
+                    if (b == null) break;
+                    string[] lines = Encoding.UTF8.GetString(b).Split('\n');
+                    if (lines.Length == 0 || !lines[0].StartsWith("OK")) break;
+                    ok = true;
+                    int n = 0;
+                    for (int i = 1; i < lines.Length; i++)
+                    {
+                        var f = lines[i].Trim().Split('\t');
+                        long sq;
+                        if (f.Length < 3 || !long.TryParse(f[0], out sq)) continue;
+                        got.Add(f[2]);
+                        if (sq > last) last = sq;
+                        n++;
+                    }
+                    if (n < 150) break;
+                }
+            }
+            catch { }
+            try { BeginInvoke((Action)(() => SyncGot(room, got, last, ok))); } catch { }
+        });
+        th.IsBackground = true;
+        th.Priority = System.Threading.ThreadPriority.BelowNormal;
+        th.Start();
+    }
+
+    void SyncGot(ChatRoom room, List<string> data, long last, bool ok)
+    {
+        syncBusy = false;
+        if (!ok || room != syncRoom) return;
+        bool wantSnap = false;
+        long nowSec = NowSec();
+        foreach (var d in data)
+        {
+            string pl = Unseal(room, d);
+            if (pl == null) continue;
+            var p = pl.Split(new char[] { '\n' }, 6);
+            if (p.Length < 3) continue;
+            long ts;
+            long.TryParse(p[2], out ts);
+            if (!syncSeen.Add(p[1])) continue;
+            if (p[0] == "Q") { if (nowSec - ts < 900) wantSnap = true; }
+            else if (p[0] == "E" && p.Length >= 6)
+            {
+                var f = new Dictionary<string, string>();
+                f["id"] = p[3]; f["f"] = p[4]; f["v"] = p[5];
+                try { PhoneSet(f); } catch { }
+                syncActiveUntil = DateTime.UtcNow.Ticks + 10L * 60 * TimeSpan.TicksPerSecond;
+            }
+        }
+        if (syncSeen.Count > 600) syncSeen.Clear();
+        if (last > syncAfter)
+        {
+            syncAfter = last;
+            try { File.WriteAllText(syncAfterFile, last.ToString()); } catch { }
+        }
+        if (wantSnap)
+        {
+            syncActiveUntil = DateTime.UtcNow.Ticks + 10L * 60 * TimeSpan.TicksPerSecond;
+            SyncPublish();
+        }
+    }
+
+    // compressed, encrypted snapshot cut into small relay messages
+    void SyncPublish()
+    {
+        if (DateTime.UtcNow.Ticks - syncPubAt < 30L * TimeSpan.TicksPerSecond) return;
+        string json = null;
+        try { json = BuildPhoneJson(true); } catch { }
+        if (json == null || chatUrl == null || syncRoom == null) return;
+        syncPubAt = DateTime.UtcNow.Ticks;
+        string url = chatUrl;
+        var room = syncRoom;
+        var th = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                byte[] raw = Encoding.UTF8.GetBytes(json);
+                byte[] gz;
+                using (var ms = new MemoryStream())
+                {
+                    using (var z = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress)) z.Write(raw, 0, raw.Length);
+                    gz = ms.ToArray();
+                }
+                string b64 = Convert.ToBase64String(gz);
+                const int CH = 1000;
+                int total = (b64.Length + CH - 1) / CH;
+                string sid = RandHex(4);
+                long ts = NowSec();
+                for (int i = 0; i < total; i++)
+                {
+                    string part = b64.Substring(i * CH, Math.Min(CH, b64.Length - i * CH));
+                    string dt = Seal(room, "S\n" + sid + "\n" + ts + "\n" + i + "\n" + total + "\n" + part);
+                    byte[] r = FetchBytes(url + "?act=send&room=" + room.Rid + "&data=" + Uri.EscapeDataString(dt));
+                    if (r == null || !Encoding.UTF8.GetString(r).StartsWith("OK")) break;
+                }
+            }
+            catch { }
+        });
+        th.IsBackground = true;
+        th.Priority = System.Threading.ThreadPriority.BelowNormal;
+        th.Start();
+    }
+
     void PhoneRebuild()
     {
         string ips = LocalIps();
         phoneAddr = ips.Length == 0 ? "aucun réseau détecté" : ips.Replace(",", " ou ") + " : " + phoneUsed;
-        phoneQr = ips.Length == 0 || phoneUsed == 0 ? null : Qr.Encode("PLK1|" + ips + "|" + phoneUsed + "|" + phoneTok);
+        bool rem = syncRemote && syncCode != null;
+        phoneQr = (ips.Length == 0 && !rem) || phoneUsed == 0 ? null : Qr.Encode("PLK1|" + ips + "|" + phoneUsed + "|" + phoneTok + (rem ? "|" + syncCode : ""));
     }
 
     void PhoneOpen()
     {
         if (lite) return;
         if (phoneTok == null) phoneTok = RandHex(16);
+        if (syncCode == null) syncCode = NewCode();
         phoneOn = true;
         SavePhone();
         PhoneStart();
@@ -10535,7 +10700,14 @@ partial class Canvas
         if (rPhNew.Contains(pt))
         {
             phoneTok = RandHex(16);
+            syncCode = NewCode(); syncRoom = null;
             phoneSeen = 0;
+            SavePhone();
+            PhoneRebuild();
+        }
+        else if (rPhRem.Contains(pt))
+        {
+            syncRemote = !syncRemote;
             SavePhone();
             PhoneRebuild();
         }
@@ -10552,7 +10724,7 @@ partial class Canvas
     {
         if (!phoneOpen) return;
         using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillRectangle(b, 0, 0, VW, VH);
-        int w = 380, h = 520;
+        int w = 380, h = 580;
         var P = new Rectangle((VW - w) / 2, Math.Max(M, (VH - h) / 2), w, h);
         rPhone = P;
         using (var p = RA(P, 18))
@@ -10562,7 +10734,7 @@ partial class Canvas
             using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
         }
         Txt(g, "Lier un téléphone", fT, cText, new RectangleF(P.X + 20, P.Y + 16, P.Width - 40, 28), sfLM);
-        Txt(g, "Ouvre PLauncher sur ton téléphone (même Wi-Fi), onglet Lien, puis scanne ce code.", fS, cSub,
+        Txt(g, "Ouvre PLauncher sur ton téléphone, Réglages, puis scanne ce code. Même Wi-Fi, ou internet en secours.", fS, cSub,
             new RectangleF(P.X + 20, P.Y + 48, P.Width - 40, 34), sfLW);
         var qa = new Rectangle(P.X + (P.Width - 240) / 2, P.Y + 92, 240, 240);
         using (var p = RA(qa, 10)) g.FillPath(Brushes.White, p);
@@ -10591,6 +10763,9 @@ partial class Canvas
         Txt(g, "Adresse : " + (phoneAddr ?? "—"), fS, cSub, new RectangleF(P.X + 20, qa.Bottom + 36, P.Width - 40, 18), sfCM);
         Txt(g, "Si rien ne se passe, autorise PLauncher dans le pare-feu Windows (réseau privé).", fS, cSub,
             new RectangleF(P.X + 24, qa.Bottom + 58, P.Width - 48, 32), sfCW);
+        Txt(g, "Secours par internet", fN, cText, new RectangleF(P.X + 20, P.Bottom - 158, P.Width - 100, 26), sfLM);
+        rPhRem = new Rectangle(P.Right - 20 - 44, P.Bottom - 158, 44, 26);
+        DrawMiniSw(g, rPhRem, syncRemote);
         Txt(g, "Synchro active", fN, cText, new RectangleF(P.X + 20, P.Bottom - 118, P.Width - 100, 26), sfLM);
         rPhSw = new Rectangle(P.Right - 20 - 44, P.Bottom - 118, 44, 26);
         DrawMiniSw(g, rPhSw, phoneOn);
