@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.0.8.0")]
-[assembly: AssemblyFileVersion("0.0.8.0")]
+[assembly: AssemblyVersion("0.0.9.0")]
+[assembly: AssemblyFileVersion("0.0.9.0")]
 
 class App
 {
@@ -164,6 +164,7 @@ partial class Canvas : Control
         InitExtras();
         InitV4();
         InitV5();
+        InitV6();
     }
 
     // ================= helpers =================
@@ -970,6 +971,7 @@ partial class Canvas : Control
         DrawLinkPop(g);
         DrawProf(g);
         DrawHub(g);
+        DrawChat(g);
         DrawPerf(g);
         DrawFlies(g);
         if (dragApp != null)
@@ -1655,6 +1657,7 @@ partial class Canvas : Control
         if (rTagL.Contains(p)) return 15;
         if (rTagR.Contains(p)) return 16;
         if (rHub.Contains(p)) return 17;
+        if (rChat.Contains(p)) return 18;
         if (rFavF.Contains(p)) return 8;
         if (rPlatL.Contains(p)) return 9;
         if (rPlatR.Contains(p)) return 10;
@@ -1677,7 +1680,7 @@ partial class Canvas : Control
 
     bool OverPopup(Point p)
     {
-        return (hubOpen && rHubP.Contains(p)) || (setOpen && rSet.Contains(p)) || (linkOpen && rLinkPop.Contains(p)) || (scanOpen && rScan.Contains(p)) || (profOpen && rProf.Contains(p)) || (palGrp != null && rPal.Contains(p)) || (binOpen && !binDrag && rBinPop.Contains(p));
+        return (chatOpen && rChatP.Contains(p)) || (hubOpen && rHubP.Contains(p)) || (setOpen && rSet.Contains(p)) || (linkOpen && rLinkPop.Contains(p)) || (scanOpen && rScan.Contains(p)) || (profOpen && rProf.Contains(p)) || (palGrp != null && rPal.Contains(p)) || (binOpen && !binDrag && rBinPop.Contains(p));
     }
 
     App HitApp(Point p) { return HitApp(p, null); }
@@ -1736,7 +1739,7 @@ partial class Canvas : Control
         if (ph != playHot) { playHot = ph; if (a != null) Inv(a); }
         var hp = (hb == 0 && a == null && !pop) ? HitPlat(pt) : null;
         if (hp != hovPlat) { hovPlat = hp; Invalidate(); }
-        Cursor = (hb != 0 || a != null || hp != null || SideHot(pt) || HubHot(pt) || UpdHot(pt) || (profOpen && ProfNameRect().Contains(pt)) || wg != null || onBin || (setOpen && rSet.Contains(pt)) || (linkOpen && rLinkSend.Contains(pt))) ? Cursors.Hand : Cursors.Default;
+        Cursor = (hb != 0 || a != null || hp != null || SideHot(pt) || HubHot(pt) || ChatHot(pt) || UpdHot(pt) || (profOpen && ProfNameRect().Contains(pt)) || wg != null || onBin || (setOpen && rSet.Contains(pt)) || (linkOpen && rLinkSend.Contains(pt))) ? Cursors.Hand : Cursors.Default;
     }
 
     void SetShown(App a)
@@ -1804,6 +1807,7 @@ partial class Canvas : Control
         if (linkOpen) return;
         if (profOpen) return;
         if (hubOpen) return;
+        if (chatOpen) return;
         if (palGrp != null) return;
         if (BrushAt(e.Location) != null) return;
         var bi = BinItemAt(e.Location);
@@ -1859,6 +1863,7 @@ partial class Canvas : Control
             if (profOpen && hb != 13 && ProfNameRect().Contains(e.Location)) { EditName(); return; }
             if (profOpen && hb != 13) { if (!rProf.Contains(e.Location)) CloseProf(); return; }
             if (hubOpen && hb != 17) { HubClick(e.Location); return; }
+            if (chatOpen && hb != 18) { ChatClick(e.Location); return; }
             if (palGrp != null)
             {
                 for (int i = 0; i < 12; i++)
@@ -1897,6 +1902,7 @@ partial class Canvas : Control
             else if (hb == 15) CycleTag(-1);
             else if (hb == 16) CycleTag(1);
             else if (hb == 17) ToggleHub();
+            else if (hb == 18) ToggleChat();
             else if (pl != null && HitApp(e.Location) == pl && PlayRect(pl).Contains(e.X, e.Y + sy)) Launch(pl);
             else if (pa != null && HitApp(e.Location) == pa)
             {
@@ -1939,6 +1945,7 @@ partial class Canvas : Control
         e = Sc(e);
         base.OnMouseWheel(e);
         if (scanOpen) { if (rScan.Contains(e.Location)) ScanWheel(e.Delta); return; }
+        if (chatOpen && rChatP.Contains(e.Location)) { ChatWheel(e.Delta); return; }
         if (edTb != null) EndEd(true);
         if (HubWheel(e.Location, e.Delta)) return;
         if (rSide.Contains(e.Location) && !(setOpen && rSet.Contains(e.Location))) { sideSy = Math.Max(0, Math.Min(sideMax, sideSy - e.Delta / 3)); SideLayout(); Invalidate(rSide); return; }
@@ -2480,6 +2487,7 @@ partial class Canvas : Control
     {
         profOpen = false; rProf = Rectangle.Empty;
         if (hubOpen) CloseHub();
+        if (chatOpen) CloseChat();
         if (!linkOpen && linkBox == null) return;
         linkOpen = false; linkErr = false; linkSendHot = false;
         rLinkPop = Rectangle.Empty;
@@ -3035,7 +3043,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.0.8";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.0.9";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -4405,6 +4413,7 @@ partial class Canvas
         rLink = new Rectangle(rBin.X - 4 - bsz, y, bsz, BtnH);
         rRoul = new Rectangle(rLink.X - 4 - bsz, y, bsz, BtnH);
         rHub = new Rectangle(rRoul.X - 4 - bsz, y, bsz, BtnH);
+        rChat = new Rectangle(rHub.X - 4 - bsz, y, bsz, BtnH);
         rDark = Rectangle.Empty; rInfo = Rectangle.Empty; rDel = Rectangle.Empty; rPanel = Rectangle.Empty;
         LayoutNav();
 
@@ -4456,6 +4465,7 @@ partial class Canvas
         LayoutLink();
         LayoutProf();
         LayoutHub();
+        LayoutChat();
         Invalidate();
     }
 
@@ -4465,7 +4475,7 @@ partial class Canvas
         rTabHome = new Rectangle(58, 0, 86, navH);
         rTabLib = new Rectangle(rTabHome.Right, 0, 128, navH);
         int sx = rTabLib.Right + 16;
-        int sw = Math.Max(110, Math.Min(460, rHub.X - 16 - sx));
+        int sw = Math.Max(110, Math.Min(460, rChat.X - 16 - sx));
         rSrchField = new Rectangle(sx, (navH - 34) / 2, sw, 34);
         rSearch = rSrchField;
         if (srchBox != null)
@@ -4632,6 +4642,7 @@ partial class Canvas
         DrawTrashBtn(g);
         DrawRoul(g);
         DrawHubBtn(g);
+        DrawChatBtn(g);
         if (btnHover == 7 || linkOpen)
             using (var p = RA(rLink, 4))
             using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
@@ -6440,6 +6451,7 @@ partial class Canvas
     {
         if (edTb != null) return false;
         padActive = true; padMouse = mouse;
+        if (chatOpen) { if (k == 5) CloseChat(); return true; }
         if (hubOpen)
         {
             if (k == 5 || k == 11) CloseHub();
@@ -7128,6 +7140,840 @@ partial class Canvas
             catch { }
             Invalidate();
         });
+    }
+}
+
+// ======================= v0.0.9 : messagerie (groupes chiffrés, relais Google Apps Script) =======================
+class ChatMsg
+{
+    public string Id, Cid, Name, Text;
+    public long Ts, Seq;
+    public bool Pending, Failed;
+}
+
+class ChatRoom
+{
+    public string Code, Label, Rid;
+    public byte[] Enc, Mac;
+    public long After;
+    public int Unread;
+    public bool Synced;
+    public List<ChatMsg> Msgs = new List<ChatMsg>();
+}
+
+class ChatItem { public ChatMsg M; public int Y, H, W; public bool Name; }
+class ChatOut { public ChatMsg M; public string Data; public bool Ok; }
+class ChatIn { public long Seq; public string Data; }
+class ChatJob
+{
+    public ChatRoom R;
+    public long After;
+    public bool Err;
+    public List<ChatOut> Out = new List<ChatOut>();
+    public List<ChatIn> In = new List<ChatIn>();
+}
+
+partial class Canvas
+{
+    static readonly string roomsFile = Path.Combine(dir, "rooms.txt");
+    static readonly string chatFile = Path.Combine(dir, "chatlog.txt");
+    static readonly string chatUrlFile = Path.Combine(dir, "chat_url.txt");
+    const string CodeAlpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    List<ChatRoom> rooms = new List<ChatRoom>();
+    int roomIdx, chatSy, chatMax;
+    string chatCid, chatUrl, chatStatus;
+    long chatUrlTry;
+    bool chatOpen, chatBusy, chatLoaded, chatDirty = true, chatStick = true, chatUnread, chatResolved;
+    Timer chatTimer;
+    Rectangle rChat, rChatP, rChatL, rChatR, rChatT, rChatM, rChatBody, rChatIn, rChatSend, rChatNew, rChatJoin;
+    List<ChatItem> chatLay = new List<ChatItem>();
+
+    void InitV6()
+    {
+        chatTimer = new Timer();
+        chatTimer.Interval = 10000;
+        chatTimer.Tick += (s, e) =>
+        {
+            chatTimer.Interval = chatOpen ? 12000 : 90000;
+            if (rooms.Count > 0) ChatSync();
+        };
+        LoadChat();
+        chatTimer.Start();
+    }
+
+    // ---------- helpers ----------
+    static string RandHex(int n)
+    {
+        var b = new byte[n];
+        using (var rng = new System.Security.Cryptography.RNGCryptoServiceProvider()) rng.GetBytes(b);
+        var sb = new StringBuilder();
+        foreach (byte x in b) sb.Append(x.ToString("x2"));
+        return sb.ToString();
+    }
+
+    static string NewCode()
+    {
+        var b = new byte[16];
+        using (var rng = new System.Security.Cryptography.RNGCryptoServiceProvider()) rng.GetBytes(b);
+        var sb = new StringBuilder();
+        foreach (byte x in b) sb.Append(CodeAlpha[x & 31]);
+        return sb.ToString();
+    }
+
+    static string NormCode(string s)
+    {
+        if (s == null) return null;
+        var sb = new StringBuilder();
+        foreach (char c in s.ToUpperInvariant()) if (char.IsLetterOrDigit(c)) sb.Append(c);
+        string n = sb.ToString();
+        if (n.Length == 18 && n.StartsWith("PL", StringComparison.Ordinal)) n = n.Substring(2);
+        if (n.Length != 16) return null;
+        foreach (char c in n) if (CodeAlpha.IndexOf(c) < 0) return null;
+        return n;
+    }
+
+    static string FmtCode(string n)
+    {
+        return "PL-" + n.Substring(0, 4) + "-" + n.Substring(4, 4) + "-" + n.Substring(8, 4) + "-" + n.Substring(12, 4);
+    }
+
+    static long NowSec()
+    {
+        return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+    }
+
+    static string B64u(byte[] b)
+    {
+        return Convert.ToBase64String(b).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+    }
+
+    static byte[] UnB64u(string s)
+    {
+        s = s.Replace('-', '+').Replace('_', '/');
+        while (s.Length % 4 != 0) s += "=";
+        return Convert.FromBase64String(s);
+    }
+
+    static string SizeTxt(long b)
+    {
+        if (b < 1024) return b + " o";
+        if (b < 1048576) return (b / 1024.0).ToString("0.#") + " Ko";
+        return (b / 1048576.0).ToString("0.#") + " Mo";
+    }
+
+    long ChatBytes()
+    {
+        try { return File.Exists(chatFile) ? new FileInfo(chatFile).Length : 0; } catch { return 0; }
+    }
+
+    ChatRoom CurRoom()
+    {
+        if (rooms.Count == 0) return null;
+        if (roomIdx >= rooms.Count) roomIdx = rooms.Count - 1;
+        if (roomIdx < 0) roomIdx = 0;
+        return rooms[roomIdx];
+    }
+
+    ChatRoom RoomById(string rid)
+    {
+        foreach (var r in rooms) if (r.Rid == rid) return r;
+        return null;
+    }
+
+    // keys: 32 bytes encryption + 32 bytes MAC + 10 bytes for the public room id, all derived from the secret code
+    ChatRoom MakeRoom(string code, string label)
+    {
+        string n = NormCode(code);
+        if (n == null) return null;
+        var r = new ChatRoom();
+        r.Code = FmtCode(n);
+        r.Label = string.IsNullOrEmpty(label) ? "Groupe" : label;
+        byte[] k;
+        using (var kd = new System.Security.Cryptography.Rfc2898DeriveBytes(n, Encoding.UTF8.GetBytes("PLauncher chat v1"), 20000))
+            k = kd.GetBytes(96);
+        r.Enc = new byte[32]; r.Mac = new byte[32];
+        Buffer.BlockCopy(k, 0, r.Enc, 0, 32);
+        Buffer.BlockCopy(k, 32, r.Mac, 0, 32);
+        var sb = new StringBuilder("r");
+        for (int i = 64; i < 74; i++) sb.Append(k[i].ToString("x2"));
+        r.Rid = sb.ToString();
+        return r;
+    }
+
+    // AES-CBC + HMAC-SHA256 (encrypt then MAC)
+    static string Seal(ChatRoom r, string plain)
+    {
+        byte[] pt = Encoding.UTF8.GetBytes(plain);
+        using (var aes = new System.Security.Cryptography.RijndaelManaged())
+        {
+            aes.Key = r.Enc;
+            aes.Mode = System.Security.Cryptography.CipherMode.CBC;
+            aes.Padding = System.Security.Cryptography.PaddingMode.PKCS7;
+            aes.GenerateIV();
+            byte[] ct;
+            using (var t = aes.CreateEncryptor()) ct = t.TransformFinalBlock(pt, 0, pt.Length);
+            var body = new byte[16 + ct.Length];
+            Buffer.BlockCopy(aes.IV, 0, body, 0, 16);
+            Buffer.BlockCopy(ct, 0, body, 16, ct.Length);
+            byte[] tag;
+            using (var h = new System.Security.Cryptography.HMACSHA256(r.Mac)) tag = h.ComputeHash(body);
+            var all = new byte[body.Length + 16];
+            Buffer.BlockCopy(body, 0, all, 0, body.Length);
+            Buffer.BlockCopy(tag, 0, all, body.Length, 16);
+            return "m" + B64u(all);
+        }
+    }
+
+    static string Unseal(ChatRoom r, string data)
+    {
+        try
+        {
+            if (data == null || data.Length < 10 || data[0] != 'm') return null;
+            byte[] all = UnB64u(data.Substring(1));
+            if (all.Length < 16 + 16 + 16) return null;
+            int bl = all.Length - 16;
+            var body = new byte[bl];
+            Buffer.BlockCopy(all, 0, body, 0, bl);
+            byte[] tag;
+            using (var h = new System.Security.Cryptography.HMACSHA256(r.Mac)) tag = h.ComputeHash(body);
+            int diff = 0;
+            for (int i = 0; i < 16; i++) diff |= tag[i] ^ all[bl + i];
+            if (diff != 0) return null;
+            var iv = new byte[16];
+            Buffer.BlockCopy(body, 0, iv, 0, 16);
+            using (var aes = new System.Security.Cryptography.RijndaelManaged())
+            {
+                aes.Key = r.Enc; aes.IV = iv;
+                aes.Mode = System.Security.Cryptography.CipherMode.CBC;
+                aes.Padding = System.Security.Cryptography.PaddingMode.PKCS7;
+                using (var t = aes.CreateDecryptor())
+                {
+                    byte[] pt = t.TransformFinalBlock(body, 16, body.Length - 16);
+                    return Encoding.UTF8.GetString(pt);
+                }
+            }
+        }
+        catch { return null; }
+    }
+
+    // ---------- storage ----------
+    void LoadChat()
+    {
+        if (chatLoaded) return;
+        chatLoaded = true;
+        try
+        {
+            if (File.Exists(roomsFile))
+                foreach (var l in File.ReadAllLines(roomsFile))
+                {
+                    if (l.StartsWith("@")) { chatCid = l.Substring(1).Trim(); continue; }
+                    var p = l.Split('|');
+                    if (p.Length < 3) continue;
+                    var r = MakeRoom(p[0], p[1]);
+                    if (r == null || RoomById(r.Rid) != null) continue;
+                    long.TryParse(p[2], out r.After);
+                    r.Synced = r.After > 0;
+                    rooms.Add(r);
+                }
+            if (string.IsNullOrEmpty(chatCid)) { chatCid = RandHex(8); SaveRooms(); }
+            if (File.Exists(chatFile))
+                foreach (var l in File.ReadAllLines(chatFile))
+                {
+                    try
+                    {
+                        var p = l.Split('|');
+                        if (p.Length < 7) continue;
+                        var r = RoomById(p[0]);
+                        if (r == null) continue;
+                        var m = new ChatMsg();
+                        long.TryParse(p[1], out m.Seq);
+                        long.TryParse(p[2], out m.Ts);
+                        m.Id = p[3]; m.Cid = p[4]; m.Name = p[5];
+                        m.Text = Encoding.UTF8.GetString(Convert.FromBase64String(p[6]));
+                        m.Pending = m.Seq == 0 && m.Cid == chatCid;
+                        r.Msgs.Add(m);
+                    }
+                    catch { }
+                }
+        }
+        catch { }
+        if (string.IsNullOrEmpty(chatCid)) chatCid = RandHex(8);
+        try
+        {
+            if (File.Exists(chatUrlFile))
+            {
+                string u = File.ReadAllText(chatUrlFile).Trim();
+                if (u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) chatUrl = u;
+            }
+        }
+        catch { }
+    }
+
+    void SaveRooms()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("@" + chatCid);
+            foreach (var r in rooms) sb.AppendLine(r.Code + "|" + r.Label.Replace('|', ' ') + "|" + r.After);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(roomsFile, sb.ToString());
+        }
+        catch { }
+    }
+
+    void SaveLog()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var r in rooms)
+                foreach (var m in r.Msgs)
+                    sb.AppendLine(r.Rid + "|" + m.Seq + "|" + m.Ts + "|" + m.Id + "|" + m.Cid + "|" + (m.Name ?? "").Replace('|', ' ').Replace('\n', ' ').Replace('\r', ' ') + "|" +
+                                  Convert.ToBase64String(Encoding.UTF8.GetBytes(m.Text ?? "")));
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(chatFile, sb.ToString());
+        }
+        catch { }
+    }
+
+    // ---------- network ----------
+    void ChatSync()
+    {
+        LoadChat();
+        if (chatBusy || rooms.Count == 0) return;
+        if (!chatResolved) { ResolveChatUrl(); return; }
+        if (chatUrl == null) { ResolveChatUrl(); return; }
+        chatBusy = true;
+        chatStatus = "Synchronisation…";
+        if (chatOpen) Invalidate(rChatP);
+        var jobs = new List<ChatJob>();
+        foreach (var r in rooms)
+        {
+            var j = new ChatJob();
+            j.R = r; j.After = r.After;
+            foreach (var m in r.Msgs)
+                if (m.Pending && m.Cid == chatCid)
+                {
+                    var o = new ChatOut();
+                    o.M = m;
+                    o.Data = Seal(r, m.Id + "\n" + m.Cid + "\n" + m.Name + "\n" + m.Ts + "\n" + m.Text);
+                    j.Out.Add(o);
+                }
+            jobs.Add(j);
+        }
+        string url = chatUrl;
+        var th = new System.Threading.Thread(() =>
+        {
+            foreach (var j in jobs)
+            {
+                try
+                {
+                    string rid = j.R.Rid;
+                    foreach (var o in j.Out)
+                    {
+                        try
+                        {
+                            byte[] b = FetchBytes(url + "?act=send&room=" + rid + "&data=" + Uri.EscapeDataString(o.Data));
+                            o.Ok = b != null && Encoding.UTF8.GetString(b).StartsWith("OK");
+                        }
+                        catch { o.Ok = false; }
+                    }
+                    long after = j.After;
+                    for (int round = 0; round < 6; round++)
+                    {
+                        byte[] b = FetchBytes(url + "?room=" + rid + "&after=" + after);
+                        if (b == null) { j.Err = true; break; }
+                        string[] lines = Encoding.UTF8.GetString(b).Split('\n');
+                        if (lines.Length == 0 || !lines[0].StartsWith("OK")) { j.Err = true; break; }
+                        int got = 0;
+                        for (int i = 1; i < lines.Length; i++)
+                        {
+                            var f = lines[i].Trim().Split('\t');
+                            long sq;
+                            if (f.Length < 3 || !long.TryParse(f[0], out sq)) continue;
+                            var ci = new ChatIn();
+                            ci.Seq = sq; ci.Data = f[2];
+                            j.In.Add(ci);
+                            if (sq > after) after = sq;
+                            got++;
+                        }
+                        if (got < 150) break;
+                    }
+                }
+                catch { j.Err = true; }
+            }
+            try { BeginInvoke((Action)(() => ChatDone(jobs))); } catch { }
+        });
+        th.IsBackground = true;
+        th.Priority = System.Threading.ThreadPriority.BelowNormal;
+        th.Start();
+    }
+
+    void ResolveChatUrl()
+    {
+        if (chatBusy) return;
+        string up = EffUrl();
+        if (up.IndexOf("VOTRE_", StringComparison.Ordinal) >= 0)
+        {
+            chatResolved = true;
+            if (chatUrl == null) { chatStatus = "Messagerie non configurée"; if (chatOpen) Invalidate(rChatP); }
+            else ChatSync();
+            return;
+        }
+        if (DateTime.UtcNow.Ticks - chatUrlTry < 3L * 60 * TimeSpan.TicksPerSecond) return;
+        chatUrlTry = DateTime.UtcNow.Ticks;
+        chatBusy = true;
+        chatStatus = "Recherche du relais…";
+        if (chatOpen) Invalidate(rChatP);
+        string cu = up.Substring(0, up.LastIndexOf('/') + 1) + "chat.txt";
+        var th = new System.Threading.Thread(() =>
+        {
+            string u = null;
+            try
+            {
+                byte[] b = FetchBytes(cu);
+                if (b != null)
+                {
+                    string t = Encoding.UTF8.GetString(b).Trim();
+                    int i = t.IndexOfAny(new char[] { '\r', '\n', ' ' });
+                    if (i > 0) t = t.Substring(0, i);
+                    if (t.StartsWith("https://script.google.com/", StringComparison.OrdinalIgnoreCase)) u = t;
+                }
+            }
+            catch { }
+            try { BeginInvoke((Action)(() => ChatUrlFound(u))); } catch { }
+        });
+        th.IsBackground = true;
+        th.Priority = System.Threading.ThreadPriority.BelowNormal;
+        th.Start();
+    }
+
+    void ChatUrlFound(string u)
+    {
+        chatBusy = false;
+        chatResolved = true;
+        if (u != null)
+        {
+            chatUrl = u;
+            try { File.WriteAllText(chatUrlFile, u); } catch { }
+        }
+        if (chatUrl != null) { chatStatus = null; ChatSync(); }
+        else
+        {
+            chatStatus = "Relais introuvable (chat.txt manquant sur GitHub)";
+            if (chatOpen) Invalidate(rChatP);
+        }
+    }
+
+    void ChatDone(List<ChatJob> jobs)
+    {
+        chatBusy = false;
+        int fresh = 0;
+        string who = null, what = null;
+        bool anyErr = false;
+        foreach (var j in jobs)
+        {
+            var r = j.R;
+            if (!rooms.Contains(r)) continue;
+            if (j.Err) anyErr = true;
+            foreach (var o in j.Out) { o.M.Failed = !o.Ok; if (o.Ok) o.M.Pending = false; }
+            foreach (var ci in j.In)
+            {
+                if (ci.Seq > r.After) r.After = ci.Seq;
+                string pl = Unseal(r, ci.Data);
+                if (pl == null) continue;
+                var p = pl.Split(new char[] { '\n' }, 5);
+                if (p.Length < 5) continue;
+                ChatMsg ex = null;
+                foreach (var m in r.Msgs) if (m.Id == p[0]) { ex = m; break; }
+                if (ex != null) { ex.Seq = ci.Seq; ex.Pending = false; ex.Failed = false; continue; }
+                var nm = new ChatMsg();
+                nm.Id = p[0]; nm.Cid = p[1]; nm.Name = p[2];
+                long.TryParse(p[3], out nm.Ts);
+                nm.Text = p[4]; nm.Seq = ci.Seq;
+                r.Msgs.Add(nm);
+                if (nm.Cid != chatCid && r.Synced)
+                {
+                    fresh++; who = nm.Name; what = nm.Text;
+                    if (!(chatOpen && CurRoom() == r)) r.Unread++;
+                }
+            }
+            if (!j.Err) r.Synced = true;
+            r.Msgs.Sort((x, y) =>
+            {
+                int c = x.Ts.CompareTo(y.Ts);
+                if (c == 0) c = x.Seq.CompareTo(y.Seq);
+                if (c == 0) c = string.CompareOrdinal(x.Id, y.Id);
+                return c;
+            });
+            if (r.Msgs.Count > 500) r.Msgs.RemoveRange(0, r.Msgs.Count - 500);
+        }
+        chatUnread = false;
+        foreach (var r in rooms) if (r.Unread > 0) chatUnread = true;
+        chatStatus = anyErr ? "Hors ligne : nouvel essai bientôt" : "À jour";
+        chatDirty = true;
+        SaveRooms(); SaveLog();
+        if (fresh > 0 && !chatOpen)
+        {
+            if (what != null && what.Length > 60) what = what.Substring(0, 60) + "…";
+            Toast(who ?? "Nouveau message", what ?? "");
+        }
+        Invalidate(Rectangle.Inflate(rChat, 8, 8));
+        if (chatOpen) Invalidate(rChatP);
+    }
+
+    // ---------- actions ----------
+    void ChatSend(string text)
+    {
+        var r = CurRoom();
+        if (r == null) return;
+        text = (text ?? "").Trim();
+        if (text.Length == 0) return;
+        if (text.Length > 300) text = text.Substring(0, 300);
+        var m = new ChatMsg();
+        m.Id = RandHex(4); m.Cid = chatCid;
+        m.Name = ProfName().Replace('\n', ' ').Replace('\r', ' ');
+        m.Ts = NowSec(); m.Text = text; m.Pending = true;
+        r.Msgs.Add(m);
+        chatDirty = true; chatStick = true;
+        SaveLog();
+        Invalidate(rChatP);
+        ChatSync();
+    }
+
+    void NewRoom()
+    {
+        var r = MakeRoom(NewCode(), "Groupe " + (rooms.Count + 1));
+        if (r == null) return;
+        r.Synced = true;
+        rooms.Add(r);
+        roomIdx = rooms.Count - 1;
+        SaveRooms();
+        try { Clipboard.SetText(r.Code); chatStatus = "Code copié : envoie-le à tes amis"; }
+        catch { chatStatus = "Code du groupe : " + r.Code; }
+        chatDirty = true; chatStick = true;
+        Invalidate(rChatP);
+        ChatSync();
+    }
+
+    void JoinRoom()
+    {
+        EditText(rChatT, "", false, v =>
+        {
+            var r = MakeRoom(v, "Groupe " + (rooms.Count + 1));
+            if (r == null) { chatStatus = "Code invalide"; Invalidate(rChatP); return; }
+            var ex = RoomById(r.Rid);
+            if (ex != null) roomIdx = rooms.IndexOf(ex);
+            else { rooms.Add(r); roomIdx = rooms.Count - 1; SaveRooms(); }
+            chatDirty = true; chatStick = true; chatStatus = null;
+            Invalidate(rChatP);
+            ChatSync();
+        });
+    }
+
+    void RenameRoom()
+    {
+        var r = CurRoom();
+        if (r == null) return;
+        EditText(rChatT, r.Label, false, v =>
+        {
+            v = (v ?? "").Replace('|', ' ').Trim();
+            if (v.Length > 24) v = v.Substring(0, 24);
+            if (v.Length > 0) { r.Label = v; SaveRooms(); }
+            Invalidate(rChatP);
+        });
+    }
+
+    void SwitchRoom(int d)
+    {
+        if (rooms.Count < 2) return;
+        roomIdx = (roomIdx + d + rooms.Count) % rooms.Count;
+        var r = CurRoom();
+        if (r != null) r.Unread = 0;
+        chatDirty = true; chatStick = true;
+        Invalidate(rChatP);
+    }
+
+    void EditMsg()
+    {
+        if (CurRoom() == null) return;
+        EditText(rChatIn, "", false, t =>
+        {
+            bool had = !string.IsNullOrWhiteSpace(t);
+            ChatSend(t);
+            if (had) BeginInvoke((Action)(() => { if (chatOpen && edTb == null) EditMsg(); }));
+        });
+        if (edTb != null) edTb.MaxLength = 300;
+    }
+
+    void ChatMenu()
+    {
+        var r = CurRoom();
+        var m = new ContextMenuStrip();
+        m.Items.Add("Créer un groupe", null, (s, x) => NewRoom());
+        m.Items.Add("Rejoindre avec un code", null, (s, x) => JoinRoom());
+        if (r != null)
+        {
+            m.Items.Add("Copier le code du groupe", null, (s, x) => { try { Clipboard.SetText(r.Code); chatStatus = "Code copié"; Invalidate(rChatP); } catch { } });
+            m.Items.Add("Renommer le groupe", null, (s, x) => RenameRoom());
+            m.Items.Add("Vider l'historique local (" + SizeTxt(ChatBytes()) + ")", null, (s, x) =>
+            {
+                r.Msgs.Clear(); chatDirty = true; SaveLog(); Invalidate(rChatP);
+            });
+            m.Items.Add("Quitter le groupe", null, (s, x) =>
+            {
+                if (MessageBox.Show("Quitter « " + r.Label + " » et effacer son historique sur ce PC ?", "PLauncher", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                rooms.Remove(r);
+                if (roomIdx >= rooms.Count) roomIdx = Math.Max(0, rooms.Count - 1);
+                SaveRooms(); SaveLog();
+                chatDirty = true; Invalidate(rChatP);
+            });
+        }
+        m.Closed += (s, x) => m.BeginInvoke((Action)m.Dispose);
+        m.Show(this, new Point((int)(rChatM.X * ds), (int)(rChatM.Bottom * ds)));
+    }
+
+    void ToggleChat()
+    {
+        if (chatOpen) { CloseChat(); return; }
+        CloseLink();
+        setOpen = false; rSet = Rectangle.Empty;
+        binOpen = false; LayoutBinPop();
+        palGrp = null;
+        LoadChat();
+        chatOpen = true; chatStick = true; chatDirty = true;
+        var r = CurRoom();
+        if (r != null) r.Unread = 0;
+        chatUnread = false;
+        foreach (var x in rooms) if (x.Unread > 0) chatUnread = true;
+        LayoutChat();
+        Invalidate();
+        ChatSync();
+    }
+
+    void CloseChat()
+    {
+        EndEd(false);
+        chatOpen = false; rChatP = Rectangle.Empty;
+        Invalidate();
+    }
+
+    void LayoutChat()
+    {
+        if (!chatOpen) { rChatP = Rectangle.Empty; return; }
+        int w = 420;
+        int h = Math.Max(340, Math.Min(580, VH - navH - 12));
+        int x = Math.Max(M, Math.Min(rChat.Right + 10 - w, VW - M - w));
+        rChatP = new Rectangle(x, navH + 4, w, h);
+        rChatL = new Rectangle(x + 14, rChatP.Y + 14, 28, 30);
+        rChatM = new Rectangle(x + w - 14 - 30, rChatP.Y + 14, 30, 30);
+        rChatR = new Rectangle(rChatM.X - 6 - 28, rChatP.Y + 14, 28, 30);
+        rChatT = new Rectangle(rChatL.Right + 4, rChatP.Y + 14, rChatR.X - 4 - rChatL.Right - 4, 30);
+        rChatBody = new Rectangle(x + 8, rChatP.Y + 70, w - 16, h - 70 - 62);
+        rChatSend = new Rectangle(x + w - 14 - 78, rChatP.Bottom - 50, 78, 36);
+        rChatIn = new Rectangle(x + 14, rChatP.Bottom - 50, rChatSend.X - 8 - (x + 14), 36);
+        int bw = 180;
+        rChatNew = new Rectangle(x + w / 2 - bw / 2, rChatP.Y + 150, bw, 36);
+        rChatJoin = new Rectangle(x + w / 2 - bw / 2, rChatP.Y + 194, bw, 36);
+        chatDirty = true;
+    }
+
+    bool ChatHot(Point pt)
+    {
+        if (!chatOpen) return false;
+        if (CurRoom() == null) return rChatNew.Contains(pt) || rChatJoin.Contains(pt) || rChatM.Contains(pt);
+        return rChatL.Contains(pt) || rChatR.Contains(pt) || rChatT.Contains(pt) || rChatM.Contains(pt) || rChatIn.Contains(pt) || rChatSend.Contains(pt);
+    }
+
+    void ChatClick(Point pt)
+    {
+        if (!rChatP.Contains(pt)) { CloseChat(); return; }
+        if (rChatM.Contains(pt)) { ChatMenu(); return; }
+        var r = CurRoom();
+        if (r == null)
+        {
+            if (rChatNew.Contains(pt)) NewRoom();
+            else if (rChatJoin.Contains(pt)) JoinRoom();
+            return;
+        }
+        if (rChatL.Contains(pt)) SwitchRoom(-1);
+        else if (rChatR.Contains(pt)) SwitchRoom(1);
+        else if (rChatT.Contains(pt)) RenameRoom();
+        else if (rChatSend.Contains(pt) || rChatIn.Contains(pt)) EditMsg();
+    }
+
+    void ChatWheel(int delta)
+    {
+        chatSy = Math.Max(0, Math.Min(chatMax, chatSy - delta / 3));
+        chatStick = chatSy >= chatMax - 2;
+        Invalidate(rChatP);
+    }
+
+    // ---------- drawing ----------
+    void DrawChatBtn(Graphics g)
+    {
+        if (rChat.IsEmpty) return;
+        if (btnHover == 18 || chatOpen)
+            using (var p = RA(rChat, 4))
+            using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+        float cx = rChat.X + rChat.Width / 2f, cy = rChat.Y + rChat.Height / 2f;
+        Color c = chatOpen ? Gold : cSub;
+        var bub = new Rectangle((int)cx - 10, (int)cy - 9, 20, 14);
+        using (var p = RA(bub, 4))
+        using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        using (var b = new SolidBrush(c))
+            g.FillPolygon(b, new PointF[] { new PointF(cx - 6, cy + 4), new PointF(cx - 6, cy + 10), new PointF(cx, cy + 4) });
+        if (chatUnread)
+            using (var b = new SolidBrush(Color.FromArgb(226, 100, 100))) g.FillEllipse(b, rChat.Right - 13, rChat.Y + 5, 9, 9);
+    }
+
+    void RebuildChatLay()
+    {
+        chatDirty = false;
+        chatLay.Clear();
+        var r = CurRoom();
+        if (r == null || rChatBody.IsEmpty) { chatMax = 0; chatSy = 0; return; }
+        int bw = (int)((rChatBody.Width - 24) * 0.78f);
+        int y = 8;
+        string prev = null;
+        using (var g = CreateGraphics())
+        {
+            foreach (var m in r.Msgs)
+            {
+                var it = new ChatItem();
+                it.M = m;
+                bool mine = m.Cid == chatCid;
+                it.Name = !mine && m.Cid != prev;
+                prev = m.Cid;
+                SizeF sz = g.MeasureString(m.Text, fN, bw - 24, sfLW);
+                int th = (int)Math.Ceiling(sz.Height);
+                int wd = (int)Math.Ceiling(sz.Width) + 24;
+                if (it.Name) wd = Math.Max(wd, (int)Math.Ceiling(g.MeasureString(m.Name ?? "", fS).Width) + 24);
+                it.W = Math.Max(64, Math.Min(bw, wd));
+                it.H = 8 + (it.Name ? 16 : 0) + th + 18;
+                it.Y = y;
+                y += it.H + 6;
+                chatLay.Add(it);
+            }
+        }
+        chatMax = Math.Max(0, y + 4 - rChatBody.Height);
+        chatSy = chatStick ? chatMax : Math.Max(0, Math.Min(chatMax, chatSy));
+    }
+
+    string ChatTime(long ts)
+    {
+        try
+        {
+            var d = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(ts).ToLocalTime();
+            return d.Date == DateTime.Now.Date ? d.ToString("HH:mm") : d.ToString("dd/MM HH:mm");
+        }
+        catch { return ""; }
+    }
+
+    void DrawChat(Graphics g)
+    {
+        if (!chatOpen || rChatP.IsEmpty) return;
+        var P = rChatP;
+        using (var p = RA(P, 4))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        var st = g.Save();
+        g.SetClip(Rectangle.Inflate(P, -1, -1), CombineMode.Intersect);
+        var r = CurRoom();
+
+        // header
+        if (r != null)
+        {
+            using (var pen = new Pen(rooms.Count > 1 ? cSub : cBorder, 2f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                float ly = rChatL.Y + rChatL.Height / 2f, lx = rChatL.X + rChatL.Width / 2f;
+                g.DrawLines(pen, new PointF[] { new PointF(lx + 3, ly - 6), new PointF(lx - 3, ly), new PointF(lx + 3, ly + 6) });
+                float rx = rChatR.X + rChatR.Width / 2f;
+                g.DrawLines(pen, new PointF[] { new PointF(rx - 3, ly - 6), new PointF(rx + 3, ly), new PointF(rx - 3, ly + 6) });
+            }
+            Txt(g, r.Label + (rooms.Count > 1 ? "  (" + (roomIdx + 1) + "/" + rooms.Count + ")" : ""), fB, cText, rChatT, sfCM);
+        }
+        else Txt(g, "Messagerie", fB, cText, new RectangleF(P.X + 14, rChatP.Y + 14, P.Width - 70, 30), sfLM);
+        using (var b = new SolidBrush(btnHover == 18 ? Gold : cSub))
+        {
+            float mx = rChatM.X + rChatM.Width / 2f, my = rChatM.Y + rChatM.Height / 2f;
+            for (int i = -1; i <= 1; i++) g.FillEllipse(b, mx - 2f, my + i * 7 - 2f, 4f, 4f);
+        }
+
+        // status line
+        string left = r != null ? r.Code + "   ·   " + SizeTxt(ChatBytes()) : "";
+        Txt(g, left, fS, cSub, new RectangleF(P.X + 16, P.Y + 48, P.Width - 32, 16), sfLM);
+        if (chatStatus != null)
+            Txt(g, chatStatus, fS, chatStatus.StartsWith("Hors") || chatStatus.StartsWith("Relais") || chatStatus.StartsWith("Code invalide") || chatStatus.StartsWith("Messagerie non") ? Color.FromArgb(226, 100, 100) : Gold,
+                new RectangleF(P.X + 16, P.Y + 48, P.Width - 32, 16), sfRM);
+        using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, P.X + 8, P.Y + 66, P.Right - 8, P.Y + 66);
+
+        if (r == null)
+        {
+            Txt(g, "Parle avec tes amis, sans compte.\nLes messages sont chiffrés avec le code du groupe.\nCrée un groupe et envoie son code à tes amis,\nou rejoins celui d'un ami.",
+                fN, cSub, new RectangleF(P.X + 20, P.Y + 84, P.Width - 40, 60), sfCW);
+            using (var p = RA(rChatNew, 4)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+            Txt(g, "Créer un groupe", fB, Color.FromArgb(40, 30, 0), rChatNew, sfCM);
+            using (var p = RA(rChatJoin, 4))
+            {
+                using (var b = new SolidBrush(cBub)) g.FillPath(b, p);
+                using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, "Rejoindre avec un code", fB, cText, rChatJoin, sfCM);
+            g.Restore(st);
+            return;
+        }
+
+        // messages
+        if (chatDirty || chatLay.Count != r.Msgs.Count) RebuildChatLay();
+        var st2 = g.Save();
+        g.SetClip(rChatBody, CombineMode.Intersect);
+        if (r.Msgs.Count == 0)
+            Txt(g, "Aucun message. Écris le premier !", fN, cSub, new RectangleF(rChatBody.X, rChatBody.Y + 20, rChatBody.Width, 24), sfCM);
+        foreach (var it in chatLay)
+        {
+            int y = rChatBody.Y + it.Y - chatSy;
+            if (y + it.H < rChatBody.Y || y > rChatBody.Bottom) continue;
+            var m = it.M;
+            bool mine = m.Cid == chatCid;
+            int bx = mine ? rChatBody.Right - 12 - it.W : rChatBody.X + 12;
+            var br = new Rectangle(bx, y, it.W, it.H);
+            using (var p = RA(br, 5))
+            {
+                using (var b = new SolidBrush(mine ? Color.FromArgb(46, Gold) : cBub)) g.FillPath(b, p);
+                using (var pen = new Pen(mine ? Color.FromArgb(150, Gold) : cBorder, 1f)) g.DrawPath(pen, p);
+            }
+            int ty = y + 8;
+            if (it.Name) { Txt(g, m.Name ?? "", fS, Gold, new RectangleF(bx + 10, ty, it.W - 20, 16), sfLM); ty += 16; }
+            Txt(g, m.Text, fN, m.Pending ? cSub : cText, new RectangleF(bx + 10, ty, it.W - 14, it.H - (ty - y) - 16), sfLW);
+            string tm = m.Failed ? "non envoyé, nouvel essai…" : (m.Pending ? "envoi…" : ChatTime(m.Ts));
+            Txt(g, tm, fS, m.Failed ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(bx + 10, y + it.H - 20, it.W - 20, 14), sfRM);
+        }
+        if (chatMax > 0)
+        {
+            int th = Math.Max(24, rChatBody.Height * rChatBody.Height / (rChatBody.Height + chatMax));
+            int ty2 = rChatBody.Y + (int)((rChatBody.Height - th) * (float)chatSy / chatMax);
+            using (var p = RA(new Rectangle(rChatBody.Right - 4, ty2, 3, th), 1))
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.3f))) g.FillPath(b, p);
+        }
+        g.Restore(st2);
+
+        // input
+        using (var p = RA(rChatIn, 4))
+        {
+            using (var b = new SolidBrush(cField)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        if (edTb == null) Txt(g, "Écrire un message…", fN, cSub, new RectangleF(rChatIn.X + 10, rChatIn.Y, rChatIn.Width - 20, rChatIn.Height), sfLM);
+        using (var p = RA(rChatSend, 4)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+        Txt(g, "Envoyer", fB, Color.FromArgb(40, 30, 0), rChatSend, sfCM);
+        g.Restore(st);
     }
 }
 
