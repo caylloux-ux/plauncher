@@ -36,6 +36,15 @@ class Store(private val ctx: Context) {
     var bgv: Long
         get() = sp.getLong("bgv", 0)
         set(v) { sp.edit().putLong("bgv", v).apply() }
+    var sync: String
+        get() = sp.getString("sync", "") ?: ""
+        set(v) { sp.edit().putString("sync", v).apply() }
+    var rsAfter: Long
+        get() = sp.getLong("rsAfter", 0)
+        set(v) { sp.edit().putLong("rsAfter", v).apply() }
+    var rsTs: Long
+        get() = sp.getLong("rsTs", 0)
+        set(v) { sp.edit().putLong("rsTs", v).apply() }
     var pend: String
         get() = sp.getString("pend", "") ?: ""
         set(v) { sp.edit().putString("pend", v).apply() }
@@ -75,10 +84,10 @@ class Store(private val ctx: Context) {
             return c
         }
 
-    fun linked(): Boolean = ips.isNotEmpty() && tok.isNotEmpty()
+    fun linked(): Boolean = tok.isNotEmpty()
 
     fun unlink() {
-        sp.edit().remove("ips").remove("tok").remove("lib").remove("bgv").remove("pend").apply()
+        sp.edit().remove("ips").remove("tok").remove("lib").remove("bgv").remove("pend").remove("sync").remove("rsAfter").remove("rsTs").apply()
     }
 
     fun loadRooms(): MutableList<Room> {

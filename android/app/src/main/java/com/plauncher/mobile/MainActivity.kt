@@ -70,6 +70,8 @@ class MainActivity : Activity() {
     private var syncBusy = false
     private var lastSync = 0L
     private var flushing = false
+    @Volatile private var remoteAlive = true
+    private var remoteCool = 0L
 
     // library filters (kept while switching tabs)
     private var fQ = ""
@@ -193,6 +195,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        remoteAlive = true
         if (screen == 2 && openRoom != null) startPoll()
         if (st.linked()) refreshLib(false)
         checkUpdate(false)
@@ -202,6 +205,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        remoteAlive = false
         stopPoll()
         h.removeCallbacks(autoRun)
         detailCommit?.invoke()
@@ -294,11 +298,20 @@ class MainActivity : Activity() {
                 var fail = false
                 for (p in pend) {
                     if (fail) { back.add(p); continue }
-                    if (!Net.pcSet(st, p[0], p[1], p[2])) { fail = true; back.add(p) }
+                    if (!sendEdit(p[0], p[1], p[2])) { fail = true; back.add(p) }
                 }
                 if (back.isNotEmpty()) st.requeue(back)
             }
-            val raw = Net.fetchLib(st)
+            var raw = Net.fetchLib(st)
+            var viaNet = false
+            if (raw == null && st.sync.isNotEmpty() && (force || System.currentTimeMillis() > remoteCool)) {
+                h.post {
+                    syncStatus = "PC non joignable en local : demande via internet (jusqu'à 3 min)…"
+                    dot.setTextColor(Pal.gold)
+                }
+                raw = Remote.fetch(st) { remoteAlive }
+                if (raw != null) viaNet = true else remoteCool = System.currentTimeMillis() + 5 * 60 * 1000
+            }
             var bgChanged = false
             var libChanged = true
             var newLib: Lib? = null
@@ -308,7 +321,9 @@ class MainActivity : Activity() {
                 if (nl != null) {
                     libChanged = st.lib != raw
                     st.lib = raw
-                    if (st.bgv == -2L) {
+                    if (viaNet) {
+                        // no background over the relay
+                    } else if (st.bgv == -2L) {
                         val f = bgFile()
                         if (f.exists() && Net.pcPost(st, "/plauncher/setbg", f.readBytes(), 8000) != null) st.bgv = -1L
                     } else if (nl.bgv != st.bgv) {
@@ -326,6 +341,7 @@ class MainActivity : Activity() {
                 }
             }
             val bc = bgChanged
+            val vn = viaNet
             val lc = libChanged
             val nl2 = newLib
             h.post {
@@ -333,12 +349,12 @@ class MainActivity : Activity() {
                 if (nl2 != null) {
                     lib = nl2
                     syncOk = true
-                    syncStatus = "Synchronisé à " + clock(System.currentTimeMillis() / 1000)
+                    syncStatus = (if (vn) "Synchronisé via internet à " else "Synchronisé à ") + clock(System.currentTimeMillis() / 1000)
                     importRooms(nl2.json)
                     val d = detail
                     if (d != null) detail = nl2.byId(d.id) ?: d
                     if (bc) applyBg()
-                    Icons.prefetch(nl2.games)
+                    if (!vn) Icons.prefetch(nl2.games)
                     if (detail == null) {
                         if (lc || bc) { if (screen == 0) show(0) else if (screen == 1) applyLib() }
                     }
@@ -346,7 +362,7 @@ class MainActivity : Activity() {
                     syncOk = false
                     syncStatus = "PC injoignable (même Wi-Fi ? PLauncher ouvert sur le PC ?)"
                 }
-                dot.setTextColor(if (syncOk) Pal.good else Pal.bad)
+                dot.setTextColor(if (syncOk) (if (vn) Pal.gold else Pal.good) else Pal.bad)
             }
         }.start()
     }
@@ -377,6 +393,11 @@ class MainActivity : Activity() {
         flushPend()
     }
 
+    private fun sendEdit(id: String, f: String, v: String): Boolean {
+        if (Net.pcSet(st, id, f, v)) return true
+        return st.sync.isNotEmpty() && Remote.sendEdit(st, id, f, v)
+    }
+
     private fun flushPend() {
         if (flushing) return
         flushing = true
@@ -386,7 +407,7 @@ class MainActivity : Activity() {
             var fail = false
             for (p in pend) {
                 if (fail) { back.add(p); continue }
-                if (!Net.pcSet(st, p[0], p[1], p[2])) { fail = true; back.add(p) }
+                if (!sendEdit(p[0], p[1], p[2])) { fail = true; back.add(p) }
             }
             if (back.isNotEmpty()) st.requeue(back)
             val ok = !fail
@@ -868,9 +889,9 @@ class MainActivity : Activity() {
         col.addView(ui.tv("Réglages", 22f, Pal.txt, true))
         section(col, "Lien avec le PC")
         if (st.linked()) {
-            col.addView(ui.tv("Lié à " + st.ips.replace(",", " ou ") + " : " + st.port, 14f, Pal.gold, true), ui.params(6))
+            col.addView(ui.tv(if (st.ips.isEmpty()) "Lié au PC (par internet uniquement)" else "Lié à " + st.ips.replace(",", " ou ") + " : " + st.port, 14f, Pal.gold, true), ui.params(6))
             col.addView(ui.tv(if (syncStatus.isEmpty()) "Pas encore synchronisé" else syncStatus, 12f, Pal.sub, false), ui.params(2))
-            col.addView(ui.tv("Même Wi-Fi requis : bibliothèque, icônes, succès et fond sont reçus du PC, et tes modifications y sont renvoyées.", 12f, Pal.sub, false), ui.params(4))
+            col.addView(ui.tv("Sur le même réseau : tout est reçu du PC (icônes et fond compris). Sinon, secours par internet (" + (if (st.sync.isEmpty()) "indisponible : re-scanne le QR code" else "actif") + ") : bibliothèque, succès et modifications seulement, plus lent.", 12f, Pal.sub, false), ui.params(4))
             col.addView(ui.btn("Synchroniser maintenant", true) { refreshLib(true); toast("Synchronisation…") }, ui.params(10))
         } else {
             col.addView(ui.tv("Sur le PC : Réglages > Lier un téléphone. Puis scanne le QR code ici.", 14f, Pal.sub, false), ui.params(6))
@@ -993,6 +1014,10 @@ class MainActivity : Activity() {
             st.ips = p[1]
             st.port = p[2].toIntOrNull() ?: 47615
             st.tok = p[3]
+            st.sync = if (p.size >= 5 && p[4].length >= 16) p[4] else ""
+            st.rsAfter = 0L
+            st.rsTs = 0L
+            remoteCool = 0L
             st.lib = ""
             st.bgv = 0L
             lib = null
