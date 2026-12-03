@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.0.7.0")]
-[assembly: AssemblyFileVersion("0.0.7.0")]
+[assembly: AssemblyVersion("0.0.8.0")]
+[assembly: AssemblyFileVersion("0.0.8.0")]
 
 class App
 {
@@ -1900,8 +1900,8 @@ partial class Canvas : Control
             else if (pl != null && HitApp(e.Location) == pl && PlayRect(pl).Contains(e.X, e.Y + sy)) Launch(pl);
             else if (pa != null && HitApp(e.Location) == pa)
             {
-                ShowDetail(pa);
-                ToggleSel(pa);
+                if (Rectangle.Inflate(CheckRect(pa), 4, 4).Contains(e.X, e.Y + sy)) ToggleSel(pa);
+                else ShowDetail(pa);
             }
             else if (tab == 0 && HitPlat(e.Location) != null) OpenPlat(HitPlat(e.Location));
         }
@@ -3035,7 +3035,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.0.7";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.0.8";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -3953,11 +3953,11 @@ partial class Canvas
     {
         double tot = TotalRamMb();
         var gpu = SampleGpu();
-        foreach (var s in perfs)
+        foreach (var s in new List<PerfS>(perfs))
         {
             try
             {
-                if (s.P.HasExited) continue;
+                if (s.Done || s.P.HasExited) continue;
                 s.P.Refresh();
                 double ram = s.P.WorkingSet64 / 1048576.0;
                 long now = DateTime.UtcNow.Ticks;
@@ -3981,9 +3981,9 @@ partial class Canvas
         Invalidate(Rectangle.Inflate(RectPerf(), 8, 8));
     }
 
-    static string Verdict(double ramPct, double cpu, double gpu, out int lvl)
+    static string Verdict(double ramPct, double ramMb, double cpu, double gpu, out int lvl)
     {
-        if (ramPct > 65 || cpu > 85 || gpu > 95) { lvl = 2; return "Consommation élevée : baisse les graphismes"; }
+        if (ramMb >= 8000 || ramPct > 40 || cpu > 75 || gpu > 90) { lvl = 2; return "Consommation trop élevée"; }
         if (ramPct < 4 && cpu < 8 && gpu < 8) { lvl = 0; return "Logiciel léger"; }
         lvl = 1;
         return "Consommation bonne";
@@ -4003,7 +4003,7 @@ partial class Canvas
             {
                 int lvl;
                 double rp = s.TotMb > 0 ? s.SRam / s.N / s.TotMb * 100.0 : 0;
-                string v = Verdict(rp, s.SCpu / s.N, s.NG > 0 ? s.SGpu / s.NG : -1, out lvl);
+                string v = Verdict(rp, s.SRam / s.N, s.SCpu / s.N, s.NG > 0 ? s.SGpu / s.NG : -1, out lvl);
                 long dur = (DateTime.UtcNow.Ticks - s.T0) / TimeSpan.TicksPerSecond;
                 string line = a.Exe.Replace('|', ' ') + "|" + s.T0 + "|" + dur + "|" + (long)(s.SRam / s.N) + "|" + (long)s.RamPeak + "|" +
                               (long)(s.SCpu / s.N) + "|" + (s.NG > 0 ? ((long)(s.SGpu / s.NG)).ToString() : "-") + "|" + v;
@@ -4058,7 +4058,7 @@ partial class Canvas
         }
         int lvl;
         double rp = s.TotMb > 0 ? s.SRam / s.N / s.TotMb * 100.0 : 0;
-        string v = Verdict(rp, s.SCpu / s.N, s.NG > 0 ? s.SGpu / s.NG : -1, out lvl);
+        string v = Verdict(rp, s.SRam / s.N, s.SCpu / s.N, s.NG > 0 ? s.SGpu / s.NG : -1, out lvl);
         Color vc = lvl == 2 ? Color.FromArgb(226, 100, 100) : (lvl == 0 ? Color.FromArgb(90, 200, 230) : Color.FromArgb(60, 200, 110));
         Txt(g, v, fB, vc, new RectangleF(P.X + 14, P.Y + 70, P.Width - 28, 20), sfLM);
     }
@@ -4906,7 +4906,7 @@ partial class Canvas
         else
         {
             int lvl;
-            string v = Verdict(dTot > 0 ? dRamAvg / dTot * 100.0 : 0, dCpu, dGpu, out lvl);
+            string v = Verdict(dTot > 0 ? dRamAvg / dTot * 100.0 : 0, dRamAvg, dCpu, dGpu, out lvl);
             Color vc = lvl == 2 ? Color.FromArgb(226, 100, 100) : (lvl == 0 ? Color.FromArgb(90, 200, 230) : Color.FromArgb(60, 200, 110));
             Txt(g, v, fB, vc, new RectangleF(S.X + pad, sVerdictY, S.Width - 2 * pad, 20), sfLM);
             Txt(g, dSess + (dSess > 1 ? " sessions mesurées" : " session mesurée"), fS, cSub, new RectangleF(S.X + pad, sVerdictY + 20, S.Width - 2 * pad, 16), sfLM);
