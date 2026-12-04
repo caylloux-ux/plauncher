@@ -13,8 +13,11 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.2.7.0")]
-[assembly: AssemblyFileVersion("0.2.7.0")]
+[assembly: AssemblyCompany("PLauncher")]
+[assembly: AssemblyDescription("Launcher de jeux et d'applications")]
+[assembly: AssemblyCopyright("PLauncher")]
+[assembly: AssemblyVersion("0.2.8.0")]
+[assembly: AssemblyFileVersion("0.2.8.0")]
 
 class App
 {
@@ -2430,7 +2433,9 @@ partial class Canvas : Control
         string csc = FindCsc();
         if (csc == null) { SetUpd("Compilateur .NET introuvable.", true); return; }
         string ico = FindIco();
-        string outExe = Path.Combine(Path.GetTempPath(), "PLauncher_" + Guid.NewGuid().ToString("N") + ".exe");
+        string outExe;
+        try { Directory.CreateDirectory(updDir); outExe = Path.Combine(updDir, "PLauncher_" + Guid.NewGuid().ToString("N") + ".exe"); }
+        catch { outExe = Path.Combine(Path.GetTempPath(), "PLauncher_" + Guid.NewGuid().ToString("N") + ".exe"); }
         string devSrc = null;
         devSrc = DevSrcFind();
         string args = "/nologo /codepage:65001 /target:winexe /optimize+ " +
@@ -2516,6 +2521,7 @@ partial class Canvas : Control
             try { File.Delete(outExe); } catch { }
             return;
         }
+        BackupData();
         InstallUpdate(outExe);
     }
 
@@ -3210,7 +3216,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.2.7";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.2.8";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -7377,6 +7383,80 @@ partial class Canvas
     {
         remBusy = false;
         if (VerOf(data) == null) { UpdLog("download failed: " + (dlErr ?? "invalid file")); remErr = "Téléchargement impossible" + (dlErr != null ? " : " + dlErr : ". Réessaie plus tard."); Invalidate(rSide); return; }
+        // exe déjà compilé (même fichier pour tout le monde, vérifié par SHA-256) : évite la compilation locale que les antivirus n'aiment pas
+        string nvr = VerOf(data), eu = EffUrl();
+        if (DevSrcFind() == null && nvr != null && eu.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            remBusy = true; Invalidate(rSide);
+            string baseUrl = eu.Substring(0, eu.Length - 3);
+            var th = new System.Threading.Thread(() =>
+            {
+                string tmp = null;
+                try { tmp = FetchPrebuilt(baseUrl, nvr); } catch (Exception ex) { UpdLog("prebuilt error " + ex.Message); }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        remBusy = false;
+                        if (tmp != null) { UpdLog("prebuilt ok " + nvr); updTo = nvr; updSrcHash = HashOf(data); BackupData(); InstallUpdate(tmp); }
+                        else CompileRemote(data);
+                    }));
+                }
+                catch { }
+            });
+            th.IsBackground = true;
+            th.Start();
+            return;
+        }
+        CompileRemote(data);
+    }
+
+    // télécharge PLauncher.exe + PLauncher.exe.sha256 (« empreinte » sur la première ligne), vérifie l'empreinte et la version ; null si indisponible
+    static string FetchPrebuilt(string baseUrl, string ver)
+    {
+        byte[] exe = FetchBytes(baseUrl + "exe");
+        byte[] sh = FetchBytes(baseUrl + "exe.sha256");
+        if (exe == null || sh == null || exe.Length < 100000 || exe[0] != (byte)'M' || exe[1] != (byte)'Z') return null;
+        string want = Encoding.ASCII.GetString(sh).Trim().Split(new char[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
+        string got;
+        using (var h = System.Security.Cryptography.SHA256.Create())
+        {
+            var hb = h.ComputeHash(exe);
+            var sbh = new StringBuilder();
+            foreach (byte b in hb) sbh.Append(b.ToString("x2"));
+            got = sbh.ToString();
+        }
+        if (got != want) return null;
+        Directory.CreateDirectory(updDir);
+        string f = Path.Combine(updDir, "PLauncher_" + Guid.NewGuid().ToString("N") + ".exe");
+        File.WriteAllBytes(f, exe);
+        string fv = null;
+        try { fv = System.Diagnostics.FileVersionInfo.GetVersionInfo(f).FileVersion; } catch { }
+        if (fv != ver + ".0") { try { File.Delete(f); } catch { } return null; }
+        return f;
+    }
+
+    // copie de sécurité des données (petits fichiers du dossier de données) avant toute installation ; on garde les 3 dernières
+    void BackupData()
+    {
+        try
+        {
+            string root = Path.Combine(dir, "backup");
+            string bd = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-v" + Ver);
+            Directory.CreateDirectory(bd);
+            foreach (string f in Directory.GetFiles(dir))
+            {
+                try { if (new FileInfo(f).Length < 20 * 1024 * 1024) File.Copy(f, Path.Combine(bd, Path.GetFileName(f)), true); } catch { }
+            }
+            var olds = new List<string>(Directory.GetDirectories(root));
+            olds.Sort();
+            for (int i = 0; i < olds.Count - 3; i++) try { Directory.Delete(olds[i], true); } catch { }
+        }
+        catch { }
+    }
+
+    void CompileRemote(byte[] data)
+    {
         try
         {
             Directory.CreateDirectory(updDir);
