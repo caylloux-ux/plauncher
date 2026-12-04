@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyFileVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.1.3.0")]
+[assembly: AssemblyFileVersion("0.1.3.0")]
 
 class App
 {
@@ -169,7 +169,7 @@ partial class Canvas : Control
         InitExtras();
         InitV4();
         InitV5();
-        if (!lite) { InitV6(); InitV7(); InitPhone(); }
+        if (!lite) { InitV6(); InitV7(); InitPhone(); InitBot(); }
         if (lite) tab = 1;
     }
 
@@ -1663,6 +1663,7 @@ partial class Canvas : Control
         if (rTabLib.Contains(p)) return 12;
         if (rTabMsg.Contains(p)) return 19;
         if (rTabInp.Contains(p)) return 20;
+        if (!rBotBar.IsEmpty && rBotBar.Contains(p)) return 21;
         if (rAvatar.Contains(p)) return 13;
         if (rBgBtn.Contains(p)) return 14;
         if (rTagL.Contains(p)) return 15;
@@ -1905,6 +1906,7 @@ partial class Canvas : Control
             else if (hb == 12) SetTab(1);
             else if (hb == 19) SetTab(2);
             else if (hb == 20) SetTab(3);
+            else if (hb == 21) { botSel = true; if (tab == 2) { chatDirty = true; chatStick = true; BotOpened(); Invalidate(); } else SetTab(2); }
             else if (hb == 13) ToggleProf();
             else if (hb == 14) BgMenu();
             else if (hb == 3) ToggleDel();
@@ -2017,6 +2019,7 @@ partial class Canvas : Control
         var files = e.Data.GetData(DataFormats.FileDrop) as string[];
         if (files == null) return;
         if (files.Length > 0 && IsPlp(files[0])) { ImportProfile(files[0]); return; }
+        if (files.Length > 0 && botRoom != null && IsBotPack(files[0])) { BotImport(files[0]); return; }
         if (updHot || (setOpen && rSet.Contains(pt) && files.Length > 0 && IsCs(files[0])))
         {
             updHot = false;
@@ -3078,7 +3081,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.1.2";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.1.3";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -4520,6 +4523,8 @@ partial class Canvas
         rTabInp = new Rectangle(rTabMsg.Right, 0, 86, navH);
         if (lite) { rTabHome = Rectangle.Empty; rTabLib = Rectangle.Empty; rTabMsg = Rectangle.Empty; rTabInp = Rectangle.Empty; }
         int sx = lite ? rLogo.Right + 14 : rTabInp.Right + 16;
+        rBotBar = Rectangle.Empty;
+        if (!lite && botRoom != null) { rBotBar = new Rectangle(sx, (navH - 28) / 2, VW >= 1100 ? 176 : 100, 28); sx = rBotBar.Right + 14; }
         int sw = Math.Max(110, Math.Min(460, (lite ? rBin.X : rHub.X) - 16 - sx));
         rSrchField = new Rectangle(sx, (navH - 34) / 2, sw, 34);
         rSearch = rSrchField;
@@ -4696,6 +4701,7 @@ partial class Canvas
         DrawTab(g, rTabMsg, "Messages", tab == 2, btnHover == 19);
         DrawMsgBadge(g);
         DrawTab(g, rTabInp, "Input", tab == 3, btnHover == 20);
+        DrawBotBar(g);
         if (tab < 2) DrawSearch(g);
         DrawTrashBtn(g);
         DrawRoul(g);
@@ -7448,6 +7454,7 @@ partial class Canvas
 
     ChatRoom CurRoom()
     {
+        if (botRoom != null && (botSel || rooms.Count == 0)) return botRoom;
         if (rooms.Count == 0) return null;
         if (roomIdx >= rooms.Count) roomIdx = rooms.Count - 1;
         if (roomIdx < 0) roomIdx = 0;
@@ -7931,13 +7938,15 @@ partial class Canvas
     void ShareStats()
     {
         if (CurRoom() == null) return;
+        if (CurRoom() == botRoom) { BotInput("mes stats"); return; }
         if (!ChatPost(BuildStatsText(), true)) return;
         Unlock("share");
     }
 
     void ShareToChat()
     {
-        if (CurRoom() == null)
+        if (botRoom != null && CurRoom() == botRoom && rooms.Count > 0) botSel = false;
+        if (CurRoom() == null || CurRoom() == botRoom)
         {
             shareMsg = "Crée ou rejoins d'abord un groupe dans l'onglet Messages.";
             Invalidate(rHubP);
@@ -7954,6 +7963,7 @@ partial class Canvas
     {
         var r = CurRoom();
         if (r == null) return false;
+        if (r == botRoom) { BotInput(stat ? "mes stats" : text); return true; }
         text = (text ?? "").Trim();
         if (text.Length == 0) return false;
         if (stat)
@@ -8019,8 +8029,17 @@ partial class Canvas
 
     void SelectRoom(ChatRoom r)
     {
+        if (botRoom != null && r == botRoom)
+        {
+            botSel = true; chatProf = null; joinErr = null; leaveTick = 0;
+            chatDirty = true; chatStick = true;
+            TbMode(1, "");
+            BotOpened();
+            return;
+        }
         int i = rooms.IndexOf(r);
         if (i < 0) return;
+        botSel = false;
         roomIdx = i;
         r.Unread = 0;
         chatProf = null; joinErr = null; leaveTick = 0;
@@ -8044,6 +8063,7 @@ partial class Canvas
             TbMode(r != null ? 1 : 0, "");
             ChatSync();
             if (chatTimer != null) chatTimer.Interval = 4000;
+            if (r != null && r == botRoom) BotOpened();
         }
         else tbMode = 0;
         PollCtl();
@@ -8221,6 +8241,7 @@ partial class Canvas
         if (tab != 2) return false;
         if (rMsgNew.Contains(pt) || rMsgJoin.Contains(pt)) return true;
         foreach (var kv in rowHits) if (kv.Key.Contains(pt)) return true;
+        if (BotHot(pt)) return true;
         if (CurRoom() == null) return rBigNew.Contains(pt) || rBigJoin.Contains(pt);
         if (rMsgSend.Contains(pt) || rMsgStats.Contains(pt) || rMsgIn.Contains(pt)) return true;
         foreach (var kv in statHits) if (kv.Key.Contains(pt)) return true;
@@ -8242,6 +8263,7 @@ partial class Canvas
         }
         foreach (var kv in rowHits) if (kv.Key.Contains(pt)) { SelectRoom(kv.Value); return; }
         var r = CurRoom();
+        if (r != null && r == botRoom && BotClick(pt)) return;
         if (r == null)
         {
             if (rBigNew.Contains(pt)) NewRoom();
@@ -8371,6 +8393,7 @@ partial class Canvas
     {
         if (tab != 2) return;
         rowHits.Clear(); memHits.Clear(); statHits.Clear();
+        botHits.Clear(); rBotClear = Rectangle.Empty; rBotReset = Rectangle.Empty;
         rSideName = Rectangle.Empty; rSideCopy = Rectangle.Empty; rSideClear = Rectangle.Empty; rSideLeave = Rectangle.Empty; rSideBack = Rectangle.Empty;
         var cur = CurRoom();
         DrawChatList(g, cur);
@@ -8417,6 +8440,19 @@ partial class Canvas
             return tb.CompareTo(ta);
         });
         int y = top;
+        if (botRoom != null)
+        {
+            var brow = new Rectangle(L.X + 6, y, L.Width - 12, 62);
+            rowHits.Add(new KeyValuePair<Rectangle, ChatRoom>(brow, botRoom));
+            if (botRoom == cur)
+                using (var p = RA(brow, 5)) using (var b = new SolidBrush(Mix(cBar, tint, 0.09f))) g.FillPath(b, p);
+            DrawBotAv(g, new Rectangle(brow.X + 8, brow.Y + 9, 44, 44));
+            Txt(g, botRoom.Label, fB, cText, new RectangleF(brow.X + 62, brow.Y + 10, brow.Width - 62 - 54, 20), sfLM);
+            Txt(g, botTyping ? "écrit…" : Preview(botRoom, chatCid), fS, cSub, new RectangleF(brow.X + 62, brow.Y + 32, brow.Width - 62 - 10, 18), sfLM);
+            if (botRoom.Msgs.Count > 0)
+                Txt(g, ChatTime(botRoom.Msgs[botRoom.Msgs.Count - 1].Ts), fS, cSub, new RectangleF(brow.Right - 56, brow.Y + 10, 48, 20), sfRM);
+            y += 66;
+        }
         foreach (var r in order)
         {
             if (y + 66 > L.Bottom - 30) break;
@@ -8438,7 +8474,7 @@ partial class Canvas
             y += 66;
         }
         if (rooms.Count == 0)
-            Txt(g, "Aucune conversation.\nCrée un groupe ou rejoins celui d'un ami avec son code.", fS, cSub, new RectangleF(L.X + 16, top + 6, L.Width - 32, 60), sfCW);
+            Txt(g, "Aucune conversation.\nCrée un groupe ou rejoins celui d'un ami avec son code.", fS, cSub, new RectangleF(L.X + 16, top + 6 + (botRoom != null ? 66 : 0), L.Width - 32, 60), sfCW);
         Txt(g, "Historique local : " + SizeTxt(ChatBytes()), fS, cSub, new RectangleF(L.X + 16, L.Bottom - 28, L.Width - 32, 18), sfLM);
         g.Restore(st);
     }
@@ -8471,10 +8507,12 @@ partial class Canvas
         // header
         using (var b = new SolidBrush(cBar)) g.FillRectangle(b, rMsgHead);
         using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, rMsgHead.X, rMsgHead.Bottom, rMsgHead.Right, rMsgHead.Bottom);
-        DrawInit(g, new Rectangle(rMsgHead.X + 16, rMsgHead.Y + 11, 38, 38), r.Label, r.Rid);
+        if (r == botRoom) DrawBotAv(g, new Rectangle(rMsgHead.X + 16, rMsgHead.Y + 11, 38, 38));
+        else DrawInit(g, new Rectangle(rMsgHead.X + 16, rMsgHead.Y + 11, 38, 38), r.Label, r.Rid);
         Txt(g, r.Label, fB, cText, new RectangleF(rMsgHead.X + 64, rMsgHead.Y + 11, rMsgHead.Width - 80, 20), sfLM);
+        if (r == botRoom) chatStatus = null;
         bool bad = chatStatus != null && (chatStatus.StartsWith("Hors") || chatStatus.StartsWith("Relais") || chatStatus.StartsWith("Messagerie non"));
-        Txt(g, chatStatus ?? "", fS, bad ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(rMsgHead.X + 64, rMsgHead.Y + 32, rMsgHead.Width - 80, 18), sfLM);
+        Txt(g, r == botRoom ? (botTyping ? "écrit…" : "Assistant local  ·  relation : " + BotLevel()) : (chatStatus ?? ""), fS, bad ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(rMsgHead.X + 64, rMsgHead.Y + 32, rMsgHead.Width - 80, 18), sfLM);
 
         // messages
         if (chatDirty || chatLayRoom != r || chatLayW != rMsgBody.Width || chatLay.Count != r.Msgs.Count) RebuildChatLay();
@@ -8566,6 +8604,7 @@ partial class Canvas
             g.Restore(st);
             return;
         }
+        if (r == botRoom && botRoom != null) { DrawBotSide(g, S); g.Restore(st); return; }
         int pad = 16;
         int reserve = UpdShown() ? 112 : 12;
         Color dk = Color.FromArgb(40, 30, 0);
@@ -8806,12 +8845,12 @@ partial class Canvas
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder sb, ref int size);
 
-    static readonly SolidBrush bKeyOff = new SolidBrush(Color.FromArgb(46, 49, 61));
-    static readonly SolidBrush bKeyOn = new SolidBrush(Color.FromArgb(222, 182, 72));
-    static readonly SolidBrush bBody = new SolidBrush(Color.FromArgb(30, 32, 41));
-    static readonly SolidBrush bTxtOff = new SolidBrush(Color.FromArgb(176, 180, 196));
-    static readonly SolidBrush bTxtOn = new SolidBrush(Color.FromArgb(40, 30, 0));
-    static readonly Pen pKeyEdge = new Pen(Color.FromArgb(72, 76, 92), 1f);
+    static SolidBrush bKeyOff = new SolidBrush(Color.FromArgb(46, 49, 61));
+    static SolidBrush bKeyOn = new SolidBrush(Color.FromArgb(222, 182, 72));
+    static SolidBrush bBody = new SolidBrush(Color.FromArgb(30, 32, 41));
+    static SolidBrush bTxtOff = new SolidBrush(Color.FromArgb(176, 180, 196));
+    static SolidBrush bTxtOn = new SolidBrush(Color.FromArgb(40, 30, 0));
+    static Pen pKeyEdge = new Pen(Color.FromArgb(72, 76, 92), 1f);
 
     void InitV7()
     {
@@ -8855,6 +8894,8 @@ partial class Canvas
             if (p.Length > 10 && int.TryParse(p[10], out v)) ovCorner = Math.Max(0, Math.Min(3, v));
             if (p.Length > 11 && int.TryParse(p[11], out v)) ovSize = Math.Max(0, Math.Min(4, v));
             if (p.Length > 12 && int.TryParse(p[12], out v)) ovAlpha = Math.Max(0, Math.Min(2, v));
+            if (p.Length > 13 && int.TryParse(p[13], out v)) ovColOn = Math.Max(0, Math.Min(9, v));
+            if (p.Length > 14 && int.TryParse(p[14], out v)) ovColOff = Math.Max(0, Math.Min(3, v));
         }
         catch { }
     }
@@ -8866,7 +8907,7 @@ partial class Canvas
             Directory.CreateDirectory(dir);
             File.WriteAllText(inputFile, (hideCodes ? "1" : "0") + "|" + statLast + "|" + inpKb + "|" + inpMs + "|" + inpPad + "|" +
                 (inpShowKb ? "1" : "0") + "|" + (inpShowMs ? "1" : "0") + "|" + (inpShowPad ? "1" : "0") + "|" +
-                (ovOn ? "1" : "0") + "|" + (ovAuto ? "1" : "0") + "|" + ovCorner + "|" + ovSize + "|" + ovAlpha);
+                (ovOn ? "1" : "0") + "|" + (ovAuto ? "1" : "0") + "|" + ovCorner + "|" + ovSize + "|" + ovAlpha + "|" + ovColOn + "|" + ovColOff);
         }
         catch { }
     }
@@ -9586,6 +9627,7 @@ partial class Canvas
 
     void InpCmd(int c)
     {
+        if (c == 199) { botSel = true; SetTab(2); return; }
         if (c >= 100 && c < 110) { inpKb = c - 100; }
         else if (c >= 110 && c < 120) inpMs = c - 110;
         else if (c >= 120 && c < 130) inpPad = c - 120;
@@ -9597,6 +9639,8 @@ partial class Canvas
         else if (c >= 150 && c < 160) ovCorner = c - 150;
         else if (c >= 160 && c < 170) ovSize = c - 160;
         else if (c >= 170 && c < 180) ovAlpha = c - 170;
+        else if (c >= 180 && c < 190 && botColorUnlocked) { ovColOn = c - 180; ApplyOvColors(); }
+        else if (c >= 190 && c < 194 && botColorUnlocked) { ovColOff = c - 190; ApplyOvColors(); }
         SaveInput();
         OvUpdate();
         if (ov != null && !ov.IsDisposed && ov.Visible) ApplyOverlay();
@@ -9665,6 +9709,26 @@ partial class Canvas
             new[] { 150, 151, 152, 153 }, Sel(4, ovCorner));
         InpChips(g, ref y, x0, maxX, "Taille", new[] { "Petit", "Moyen", "Grand", "Très grand", "Énorme" }, new[] { 160, 161, 162, 163, 164 }, Sel(5, ovSize));
         InpChips(g, ref y, x0, maxX, "Opacité", new[] { "60 %", "80 %", "95 %" }, new[] { 170, 171, 172 }, Sel(3, ovAlpha));
+        if (botColorUnlocked && botRoom != null)
+        {
+            InpColors(g, ref y, x0, maxX, "Couleur des touches actives", OvOnCols, 180, ovColOn);
+            var offs = new Color[OvOffCols.Length];
+            for (int i = 0; i < offs.Length; i++) offs[i] = OvOffCols[i][0];
+            InpColors(g, ref y, x0, maxX, "Couleur des touches au repos", offs, 190, ovColOff);
+        }
+        else if (botRoom != null)
+        {
+            var lk = new Rectangle(x0, y, Math.Max(120, maxX - x0), 54);
+            using (var p = RA(lk, 8))
+            {
+                using (var b = new SolidBrush(Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
+                using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, "Couleurs de l'overlay : verrouillé. Demande à l'assistant « à quoi tu sers ? » pour le débloquer.", fS, cSub,
+                new RectangleF(lk.X + 12, lk.Y + 4, lk.Width - 24, 46), sfLM);
+            inpHits.Add(new KeyValuePair<Rectangle, int>(lk, 199));
+            y += 66;
+        }
 
         int contentH = y - yStart + 36;
         inpMax = Math.Max(0, contentH - rInpL.Height);
@@ -10777,6 +10841,1425 @@ partial class Canvas
         Txt(g, "Fermer", fB, Color.FromArgb(40, 30, 0), rPhClose, sfCM);
     }
 }
+
+// ---- assistant bot: local chatbot driven by a small text pack (.plbot) ----
+class BotVar { public string Text; public int Min; }
+
+class BotIntent
+{
+    public string Name;
+    public List<string> Trig = new List<string>();
+    public List<string[]> TrigTok = new List<string[]>();
+    public List<BotVar> Fr = new List<BotVar>(), En = new List<BotVar>();
+    public int Rel, MinRel;
+    public List<string> Do = new List<string>();
+}
+
+class BotPack
+{
+    public string Name = "Assistant", Mark = "A";
+    public Color Col = Color.FromArgb(222, 182, 72);
+    public Dictionary<string, BotIntent> By = new Dictionary<string, BotIntent>();
+    public List<BotIntent> List = new List<BotIntent>();
+}
+
+partial class Canvas
+{
+    static readonly string botPackFile = Path.Combine(dir, "bot.plbot");
+    static readonly string botStateFile = Path.Combine(dir, "botstate.txt");
+    static readonly string botLogFile = Path.Combine(dir, "botlog.txt");
+
+    ChatRoom botRoom;
+    bool botSel = true, botTyping, botColorUnlocked, botIntro, botCustom;
+    BotPack botPack;
+    float botRel = 6f;
+    int botVisitDay, botDecayDay, botGainDay, botSugDay, botRestDay, botFallbacks;
+    float botGainToday;
+    string botUser, botPending, botLang = "fr", botLastReply;
+    Timer botTimer;
+    List<string> botQueue = new List<string>();
+    Random botRnd = new Random();
+    Rectangle rBotBar, rBotReset, rBotClear;
+    List<KeyValuePair<Rectangle, string>> botHits = new List<KeyValuePair<Rectangle, string>>();
+
+    // ---------------- text helpers ----------------
+    static string BNorm(string s)
+    {
+        s = (s ?? "").ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder();
+        int rep = 0;
+        char last = '\0';
+        foreach (char c in s)
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
+            char o = char.IsLetterOrDigit(c) ? c : ' ';
+            if (o == last && o != ' ') { rep++; if (rep >= 2) continue; }
+            else rep = 0;
+            if (o == ' ' && (sb.Length == 0 || last == ' ')) { last = ' '; continue; }
+            sb.Append(o);
+            last = o;
+        }
+        return sb.ToString().Trim();
+    }
+
+    static string BSq(string t)
+    {
+        var sb = new StringBuilder();
+        char l = '\0';
+        foreach (char c in t) { if (c != l) sb.Append(c); l = c; }
+        return sb.ToString();
+    }
+
+    static string BPho(string t)
+    {
+        string p = t.Replace("qu", "k").Replace("ph", "f").Replace("ck", "k").Replace("ch", "x").Replace("ou", "u").Replace("eau", "o")
+            .Replace("au", "o").Replace("ai", "e").Replace("ei", "e").Replace("oi", "wa").Replace("y", "i").Replace("z", "s").Replace("w", "u");
+        var sb = new StringBuilder();
+        for (int i = 0; i < p.Length; i++)
+        {
+            char c = p[i];
+            if (c == 'c') c = (i + 1 >= p.Length || "aou".IndexOf(p[i + 1]) >= 0) ? 'k' : 's';
+            sb.Append(c);
+        }
+        p = sb.ToString();
+        while (p.Length > 3 && "stxe".IndexOf(p[p.Length - 1]) >= 0) p = p.Substring(0, p.Length - 1);
+        return BSq(p);
+    }
+
+    static int BLev(string a, string b)
+    {
+        if (a == b) return 0;
+        if (a.Length == 0) return b.Length;
+        if (b.Length == 0) return a.Length;
+        var prev = new int[b.Length + 1];
+        var cur = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++) prev[j] = j;
+        for (int i = 1; i <= a.Length; i++)
+        {
+            cur[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                int v = Math.Min(Math.Min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+                cur[j] = v;
+            }
+            var t = prev; prev = cur; cur = t;
+        }
+        return prev[b.Length];
+    }
+
+    static readonly HashSet<string> BStop = new HashSet<string>(new string[] {
+        "a", "le", "la", "les", "un", "une", "de", "du", "des", "tu", "je", "il", "elle", "on", "ca", "ce", "et", "en", "y", "me", "te", "se",
+        "the", "an", "to", "is", "are", "you", "i", "it", "of", "in", "am", "my", "do", "est", "es", "suis", "mon", "ma", "mes", "ton", "ta", "tes", "moi", "toi" });
+
+    static readonly HashSet<string> BEn = new HashSet<string>(new string[] {
+        "the", "you", "your", "what", "how", "are", "is", "hello", "hi", "hey", "please", "thanks", "thank", "my", "do", "can", "play", "game", "games",
+        "who", "why", "where", "good", "morning", "evening", "night", "bye", "im", "am", "it", "this", "that", "tell", "joke", "bored", "help", "favourite",
+        "favorite", "stats", "name", "library", "sort", "recommend", "suggest", "should", "something", "yes", "okay", "nothing", "want" });
+
+    static readonly HashSet<string> BFr = new HashSet<string>(new string[] {
+        "le", "la", "les", "tu", "je", "mon", "ma", "mes", "quoi", "comment", "salut", "bonjour", "bonsoir", "merci", "jeu", "jeux", "oui", "non", "ca", "est",
+        "es", "suis", "un", "une", "des", "pas", "que", "qui", "pour", "avec", "moi", "toi", "ton", "ta", "tes", "fais", "peux", "veux", "quel", "quelle", "range",
+        "bibliotheque", "heure", "jour", "revoir", "blague", "ennuie", "vas", "va", "bien", "mal", "fatigue", "aide", "sers", "sert", "recommande", "conseille",
+        "classe", "logiciels", "stats", "statistiques", "prenom", "appelle", "bonne", "nuit", "ok" });
+
+    static bool BIsStop(string t) { return BStop.Contains(t); }
+
+    static double BTokSim(string a, string b)
+    {
+        if (a == b) return 1.0;
+        string ca = BSq(a), cb = BSq(b);
+        if (ca == cb) return 0.97;
+        int L = Math.Max(ca.Length, cb.Length), Lm = Math.Min(ca.Length, cb.Length);
+        int tol = L <= 3 ? 0 : (L <= 5 ? 1 : (L <= 8 ? 2 : 3));
+        char d0 = ca.Length > 0 ? ca[0] : ' ';
+        int d = BLev(ca, cb);
+        if (tol > 0 && d <= tol) return 1.0 - 0.1 * d;
+        if (Lm >= 3 && char.IsLetter(d0))
+        {
+            string pa = BPho(ca), pb = BPho(cb);
+            if (pa == pb && pa.Length >= 2) return 0.9;
+            int d2 = BLev(pa, pb);
+            if (tol > 0 && d2 <= tol && Math.Min(pa.Length, pb.Length) >= 3) return 0.88 - 0.08 * d2;
+        }
+        if (Lm >= 4 && Lm * 1.0 / L >= 0.7 && (ca.StartsWith(cb, StringComparison.Ordinal) || cb.StartsWith(ca, StringComparison.Ordinal))) return 0.85;
+        return 0.0;
+    }
+
+    static double BScore(string[] U, string[] T)
+    {
+        if (T.Length == 0 || U.Length == 0) return 0;
+        double wsum = 0, ssum = 0;
+        var used = new bool[U.Length];
+        int matched = 0;
+        foreach (string t in T)
+        {
+            double w = BIsStop(t) ? 0.4 : 1.0;
+            wsum += w;
+            double best = 0;
+            int bi = -1;
+            for (int i = 0; i < U.Length; i++)
+            {
+                if (used[i]) continue;
+                double s = BTokSim(U[i], t);
+                if (s > best) { best = s; bi = i; }
+            }
+            if (bi >= 0 && best >= 0.8) { used[bi] = true; ssum += w * best; matched++; }
+        }
+        if (wsum <= 0) return 0;
+        double cov = ssum / wsum;
+        if (cov < (T.Length == 1 ? 0.85 : 0.72)) return 0;
+        if (T.Length > 1 && matched < 2) return 0;
+        int extra = Math.Max(0, U.Length - T.Length);
+        return cov + 0.12 * Math.Min(T.Length, 5) - 0.012 * extra;
+    }
+
+    static double BDice(string a, string b)
+    {
+        if (a.Length < 2 || b.Length < 2) return 0;
+        var ga = new Dictionary<string, int>();
+        for (int i = 0; i + 1 < a.Length; i++)
+        {
+            string k = a.Substring(i, 2);
+            int v;
+            ga.TryGetValue(k, out v);
+            ga[k] = v + 1;
+        }
+        int hit = 0;
+        for (int i = 0; i + 1 < b.Length; i++)
+        {
+            string k = b.Substring(i, 2);
+            int v;
+            if (ga.TryGetValue(k, out v) && v > 0) { hit++; ga[k] = v - 1; }
+        }
+        return 2.0 * hit / ((a.Length - 1) + (b.Length - 1));
+    }
+
+    static string BLang(string[] toks, string prev)
+    {
+        int en = 0, fr = 0;
+        foreach (string t in toks) { if (BEn.Contains(t)) en++; if (BFr.Contains(t)) fr++; }
+        if (en > fr) return "en";
+        if (fr > en) return "fr";
+        return prev;
+    }
+
+    // ---------------- pack parsing ----------------
+    static BotPack BotParse(string text)
+    {
+        var pk = new BotPack();
+        BotIntent cur = null;
+        if (text == null) return pk;
+        if (text.Length > 400000) text = text.Substring(0, 400000);
+        foreach (string raw in text.Split('\n'))
+        {
+            string ln = raw.Trim();
+            if (ln.Length == 0 || ln[0] == '#') continue;
+            if (ln[0] == '@')
+            {
+                int sp = ln.IndexOf(' ');
+                string k = (sp < 0 ? ln.Substring(1) : ln.Substring(1, sp - 1)).ToLowerInvariant();
+                string v = sp < 0 ? "" : ln.Substring(sp + 1).Trim();
+                if (k == "name" && v.Length > 0) pk.Name = v.Length > 20 ? v.Substring(0, 20) : v;
+                else if (k == "mark" && v.Length > 0) pk.Mark = v.Substring(0, 1);
+                else if (k == "color")
+                {
+                    var c = v.Split(',');
+                    int r, g, b;
+                    if (c.Length >= 3 && int.TryParse(c[0].Trim(), out r) && int.TryParse(c[1].Trim(), out g) && int.TryParse(c[2].Trim(), out b))
+                        pk.Col = Color.FromArgb(Math.Max(0, Math.Min(255, r)), Math.Max(0, Math.Min(255, g)), Math.Max(0, Math.Min(255, b)));
+                }
+                continue;
+            }
+            if (ln[0] == '[' && ln[ln.Length - 1] == ']')
+            {
+                string nm = ln.Substring(1, ln.Length - 2).Trim().ToLowerInvariant();
+                if (nm.Length == 0 || pk.List.Count >= 500) { cur = null; continue; }
+                BotIntent old;
+                if (pk.By.TryGetValue(nm, out old)) pk.List.Remove(old);
+                cur = new BotIntent();
+                cur.Name = nm;
+                pk.By[nm] = cur;
+                pk.List.Add(cur);
+                continue;
+            }
+            if (cur == null) continue;
+            int cp = ln.IndexOf(':');
+            if (cp <= 0) continue;
+            string key = ln.Substring(0, cp).Trim().ToLowerInvariant();
+            string val = ln.Substring(cp + 1).Trim();
+            int min = 0;
+            int br = key.IndexOf('[');
+            if (br > 0 && key[key.Length - 1] == ']')
+            {
+                int.TryParse(key.Substring(br + 1, key.Length - br - 2), out min);
+                key = key.Substring(0, br).Trim();
+            }
+            if (key == "t")
+            {
+                foreach (string ph in val.Split('|'))
+                {
+                    string n = BNorm(ph);
+                    if (n.Length > 0 && cur.Trig.Count < 300) { cur.Trig.Add(n); cur.TrigTok.Add(n.Split(' ')); }
+                }
+            }
+            else if (key == "fr" || key == "en")
+            {
+                if (val.Length == 0) continue;
+                var bv = new BotVar();
+                bv.Text = val.Length > 1200 ? val.Substring(0, 1200) : val;
+                bv.Text = bv.Text.Replace("\\n", "\n");
+                bv.Min = min;
+                var l = key == "fr" ? cur.Fr : cur.En;
+                if (l.Count < 80) l.Add(bv);
+            }
+            else if (key == "rel") { int v2; if (int.TryParse(val.Replace("+", "").Trim(), out v2)) cur.Rel = Math.Max(-20, Math.Min(10, v2)); }
+            else if (key == "minrel") { int v3; if (int.TryParse(val.Trim(), out v3)) cur.MinRel = Math.Max(0, Math.Min(100, v3)); }
+            else if (key == "do")
+                foreach (string d in val.Split(new char[] { ' ', ',', '|' }, StringSplitOptions.RemoveEmptyEntries)) cur.Do.Add(d.ToLowerInvariant());
+        }
+        return pk;
+    }
+
+    // ---------------- state ----------------
+    void InitBot()
+    {
+        LoadChat();
+        botRoom = new ChatRoom();
+        botRoom.Rid = "bot"; botRoom.Code = ""; botRoom.Synced = true;
+        LoadBotPack();
+        LoadBotState();
+        LoadBotLog();
+        botTimer = new Timer();
+        botTimer.Interval = 700;
+        botTimer.Tick += delegate { BotTick(); };
+        int today = DayKey(DateTime.Now);
+        if (botDecayDay != today)
+        {
+            botDecayDay = today;
+            if (botVisitDay > 0)
+            {
+                try
+                {
+                    int days = (int)(DateTime.Now.Date - KeyDay(botVisitDay)).TotalDays;
+                    if (days > 2) botRel = Math.Max(0f, botRel - Math.Min(30f, (days - 2) * 1.5f));
+                }
+                catch { }
+            }
+            SaveBotState();
+        }
+        ApplyOvColors();
+    }
+
+    void LoadBotPack()
+    {
+        BotPack pk = null;
+        botCustom = false;
+        try
+        {
+            if (File.Exists(botPackFile))
+            {
+                pk = BotParse(File.ReadAllText(botPackFile, Encoding.UTF8));
+                if (pk.By.Count > 0) botCustom = true; else pk = null;
+            }
+        }
+        catch { pk = null; }
+        if (pk == null) pk = BotParse(BotDefaultPack);
+        botPack = pk;
+        if (botRoom != null) botRoom.Label = pk.Name;
+    }
+
+    void LoadBotState()
+    {
+        try
+        {
+            if (!File.Exists(botStateFile)) return;
+            foreach (string ln in File.ReadAllLines(botStateFile))
+            {
+                int e = ln.IndexOf('=');
+                if (e <= 0) continue;
+                string k = ln.Substring(0, e), v = ln.Substring(e + 1);
+                float f; int n;
+                switch (k)
+                {
+                    case "rel": if (float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) botRel = Math.Max(0f, Math.Min(100f, f)); break;
+                    case "gain": if (float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) botGainToday = f; break;
+                    case "gainday": if (int.TryParse(v, out n)) botGainDay = n; break;
+                    case "visit": if (int.TryParse(v, out n)) botVisitDay = n; break;
+                    case "decay": if (int.TryParse(v, out n)) botDecayDay = n; break;
+                    case "sug": if (int.TryParse(v, out n)) botSugDay = n; break;
+                    case "rest": if (int.TryParse(v, out n)) botRestDay = n; break;
+                    case "intro": botIntro = v == "1"; break;
+                    case "color": botColorUnlocked = v == "1"; break;
+                    case "lang": if (v == "en" || v == "fr") botLang = v; break;
+                    case "pending": botPending = v.Length > 0 ? v : null; break;
+                    case "user": botUser = v.Length > 0 ? v : null; break;
+                }
+            }
+        }
+        catch { }
+    }
+
+    void SaveBotState()
+    {
+        try
+        {
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            sb.AppendLine("rel=" + botRel.ToString("0.##", ci));
+            sb.AppendLine("gain=" + botGainToday.ToString("0.##", ci));
+            sb.AppendLine("gainday=" + botGainDay);
+            sb.AppendLine("visit=" + botVisitDay);
+            sb.AppendLine("decay=" + botDecayDay);
+            sb.AppendLine("sug=" + botSugDay);
+            sb.AppendLine("rest=" + botRestDay);
+            sb.AppendLine("intro=" + (botIntro ? "1" : "0"));
+            sb.AppendLine("color=" + (botColorUnlocked ? "1" : "0"));
+            sb.AppendLine("lang=" + botLang);
+            sb.AppendLine("pending=" + (botPending ?? ""));
+            sb.AppendLine("user=" + (botUser ?? "").Replace('\n', ' ').Replace('\r', ' '));
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(botStateFile, sb.ToString());
+        }
+        catch { }
+    }
+
+    void LoadBotLog()
+    {
+        try
+        {
+            if (!File.Exists(botLogFile)) return;
+            foreach (string ln in File.ReadAllLines(botLogFile))
+            {
+                var p = ln.Split('|');
+                long ts;
+                if (p.Length < 3 || !long.TryParse(p[0], out ts)) continue;
+                var m = new ChatMsg();
+                m.Id = RandHex(4); m.Ts = ts; m.Seq = 0;
+                bool user = p[1] == "u";
+                m.Cid = user ? chatCid : "bot";
+                m.Name = user ? ProfName() : botPack.Name;
+                m.Text = Encoding.UTF8.GetString(Convert.FromBase64String(p[2]));
+                botRoom.Msgs.Add(m);
+            }
+        }
+        catch { }
+    }
+
+    void SaveBotLog()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var m in botRoom.Msgs)
+                sb.AppendLine(m.Ts + "|" + (m.Cid == "bot" ? "b" : "u") + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(m.Text ?? "")));
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(botLogFile, sb.ToString());
+        }
+        catch { }
+    }
+
+    string BotLevel()
+    {
+        if (botRel < 15) return "Inconnu";
+        if (botRel < 35) return "Connaissance";
+        if (botRel < 60) return "Copain";
+        if (botRel < 85) return "Ami";
+        return "Meilleur ami";
+    }
+
+    void BotGain(float d)
+    {
+        int today = DayKey(DateTime.Now);
+        if (botGainDay != today) { botGainDay = today; botGainToday = 0; }
+        if (d > 0)
+        {
+            d = Math.Min(d, Math.Max(0f, 10f - botGainToday));
+            botGainToday += d;
+        }
+        botRel = Math.Max(0f, Math.Min(100f, botRel + d));
+    }
+
+    // ---------------- messages ----------------
+    void AddBotMsg(bool user, string text)
+    {
+        var m = new ChatMsg();
+        m.Id = RandHex(4);
+        m.Cid = user ? chatCid : "bot";
+        m.Name = user ? ProfName() : botPack.Name;
+        m.Ts = NowSec();
+        m.Text = text;
+        botRoom.Msgs.Add(m);
+        if (botRoom.Msgs.Count > 80) botRoom.Msgs.RemoveRange(0, botRoom.Msgs.Count - 80);
+        chatDirty = true; chatStick = true;
+        SaveBotLog();
+        if (tab == 2) Invalidate();
+    }
+
+    void BotQueue(List<string> texts)
+    {
+        foreach (string t in texts) if (!string.IsNullOrEmpty(t)) botQueue.Add(t);
+        if (botQueue.Count > 0 && botTimer != null)
+        {
+            botTyping = true;
+            botTimer.Interval = 450 + botRnd.Next(350);
+            botTimer.Start();
+            if (tab == 2) Invalidate();
+        }
+    }
+
+    void BotTick()
+    {
+        if (botQueue.Count == 0) { botTimer.Stop(); botTyping = false; Invalidate(); return; }
+        string t = botQueue[0];
+        botQueue.RemoveAt(0);
+        botLastReply = t;
+        AddBotMsg(false, t);
+        if (botQueue.Count == 0) { botTimer.Stop(); botTyping = false; }
+        else botTimer.Interval = Math.Min(1500, 500 + botQueue[0].Length * 9);
+        SaveBotState();
+        Invalidate();
+    }
+
+    void BotInput(string text)
+    {
+        text = (text ?? "").Trim();
+        if (text.Length == 0 || botRoom == null) return;
+        if (text.Length > 300) text = text.Substring(0, 300);
+        AddBotMsg(true, text);
+        BotQueue(BotRespond(text));
+        SaveBotState();
+    }
+
+    // first time the conversation is shown in a session: greeting, then proactive suggestions
+    void BotOpened()
+    {
+        if (botRoom == null || botPack == null) return;
+        int today = DayKey(DateTime.Now);
+        var outl = new List<string>();
+        if (!botIntro)
+        {
+            botIntro = true;
+            string w = BotSay("welcome", BotVars());
+            if (w != null) outl.Add(w);
+        }
+        else if (botVisitDay != today)
+        {
+            BotGain(1.5f);
+            string w = BotSay("return", BotVars());
+            if (w != null) outl.Add(w);
+        }
+        if (botVisitDay != today)
+        {
+            botVisitDay = today;
+            if (botSugDay != today && botRel >= 15 && botPending == null)
+            {
+                var unc = BotUncat();
+                if (unc.Count > 0)
+                {
+                    botSugDay = today;
+                    outl.AddRange(BotActCategorize(false));
+                }
+            }
+            if (botRestDay != today && BotToday(null) >= 4 * 3600)
+            {
+                botRestDay = today;
+                var v = BotVars();
+                string r = BotSay("rest_hint", v);
+                if (r != null) outl.Add(r);
+            }
+            SaveBotState();
+            if (outl.Count > 0) BotQueue(outl);
+        }
+    }
+
+    // ---------------- reply engine ----------------
+    string BotName()
+    {
+        string n = botUser;
+        if (string.IsNullOrEmpty(n)) n = ProfName();
+        if (string.IsNullOrEmpty(n) || n == "Joueur") n = botLang == "en" ? "friend" : "toi";
+        return n;
+    }
+
+    Dictionary<string, string> BotVars()
+    {
+        var v = new Dictionary<string, string>();
+        v["name"] = BotName();
+        v["bot"] = botPack.Name;
+        v["level"] = BotLevel();
+        int h = DateTime.Now.Hour;
+        bool en = botLang == "en";
+        v["daypart"] = h < 5 ? (en ? "Hello" : "Bonsoir") : (h < 12 ? (en ? "Good morning" : "Bonjour") : (h < 18 ? (en ? "Good afternoon" : "Bon après-midi") : (en ? "Good evening" : "Bonsoir")));
+        v["today"] = BotHm(BotToday(null));
+        return v;
+    }
+
+    static string BotHm(long sec)
+    {
+        if (sec >= 3600) return (sec / 3600) + " h " + ((sec % 3600) / 60).ToString("00");
+        return (sec / 60) + " min";
+    }
+
+    long BotToday(string exe)
+    {
+        Dictionary<string, long> m;
+        if (!dayLog.TryGetValue(DayKey(DateTime.Now), out m)) return 0;
+        if (exe == null) { long s = 0; foreach (var kv in m) s += kv.Value; return s; }
+        long v;
+        m.TryGetValue(exe, out v);
+        return v;
+    }
+
+    string BotPick(BotIntent it)
+    {
+        var l = botLang == "en" ? it.En : it.Fr;
+        if (l.Count == 0) l = botLang == "en" ? it.Fr : it.En;
+        if (l.Count == 0) return null;
+        int rel = (int)botRel, best = -1, lowest = 1000;
+        foreach (var v in l) { if (v.Min <= rel && v.Min > best) best = v.Min; if (v.Min < lowest) lowest = v.Min; }
+        if (best < 0) best = lowest;
+        var c = new List<BotVar>();
+        foreach (var v in l) if (v.Min == best) c.Add(v);
+        int i = botRnd.Next(c.Count);
+        if (c.Count > 1 && c[i].Text == botLastReply) i = (i + 1) % c.Count;
+        return c[i].Text;
+    }
+
+    string BotSay(string name, Dictionary<string, string> vars)
+    {
+        BotIntent it;
+        if (botPack == null || !botPack.By.TryGetValue(name, out it)) return null;
+        string t = BotPick(it);
+        if (t == null) return null;
+        if (vars != null) foreach (var kv in vars) t = t.Replace("{" + kv.Key + "}", kv.Value ?? "");
+        return t;
+    }
+
+    BotIntent BotMatch(string[] toks, string norm)
+    {
+        BotIntent best = null;
+        double bs = 0;
+        foreach (var it in botPack.List)
+        {
+            if (it.TrigTok.Count == 0) continue;
+            double s = 0;
+            foreach (var t in it.TrigTok) { double x = BScore(toks, t); if (x > s) s = x; }
+            if (s > bs) { bs = s; best = it; }
+        }
+        if (best != null) return best;
+        // last chance: whole sentence similarity (heavy typos)
+        string sq = BSq(norm);
+        foreach (var it in botPack.List)
+            for (int i = 0; i < it.Trig.Count; i++)
+            {
+                string tr = BSq(it.Trig[i]);
+                if (tr.Length < 6 || sq.Length < 5) continue;
+                double d = BDice(sq, tr);
+                if (d >= 0.74 && d > bs) { bs = d; best = it; }
+            }
+        return best;
+    }
+
+    List<string> BotRespond(string text)
+    {
+        var res = new List<string>();
+        string norm = BNorm(text);
+        string[] toks = norm.Length == 0 ? new string[0] : norm.Split(' ');
+        botLang = BLang(toks, botLang);
+        var vars = BotVars();
+        BotIntent it = BotMatch(toks, norm);
+        if (it == null)
+        {
+            botFallbacks++;
+            string f = BotSay("fallback", vars);
+            if (f != null) res.Add(f);
+            if (botFallbacks >= 3)
+            {
+                botFallbacks = 0;
+                string h = BotSay("help_list", vars);
+                if (h != null) res.Add(h);
+            }
+            return res;
+        }
+        botFallbacks = 0;
+        if (it.MinRel > botRel)
+        {
+            string e = BotSay("too_early", vars);
+            if (e != null) res.Add(e);
+            return res;
+        }
+        string lead = BotSay(it.Name, vars);
+        if (lead != null) res.Add(lead);
+        foreach (string d in it.Do)
+        {
+            var more = BotAct(d, text, toks);
+            if (more != null) foreach (string t in more) if (!string.IsNullOrEmpty(t)) res.Add(t);
+        }
+        if (it.Rel != 0) BotGain(it.Rel);
+        return res;
+    }
+
+    // ---------------- actions ----------------
+    List<string> BotAct(string act, string text, string[] toks)
+    {
+        var res = new List<string>();
+        var v = BotVars();
+        switch (act)
+        {
+            case "unlockcolor":
+                if (!botColorUnlocked)
+                {
+                    botColorUnlocked = true;
+                    SaveBotState();
+                    Toast("Option débloquée", "Couleurs de l'overlay input (onglet Input)");
+                    res.Add(BotSay("unlock_color_done", v));
+                }
+                else res.Add(BotSay("unlock_color_already", v));
+                break;
+            case "recommend": res.AddRange(BotActRecommend()); break;
+            case "organize": res.AddRange(BotActOrganize(toks)); break;
+            case "categorize": res.AddRange(BotActCategorize(true)); break;
+            case "confirm": res.AddRange(BotActConfirm()); break;
+            case "cancel":
+                if (botPending != null) { botPending = null; res.Add(BotSay("cancelled", v)); }
+                else res.Add(BotSay("nothing_pending", v));
+                break;
+            case "stats": res.AddRange(BotActStats()); break;
+            case "favgame": res.AddRange(BotActFav()); break;
+            case "setname": res.AddRange(BotActName(text)); break;
+            case "time":
+                {
+                    var ci = new System.Globalization.CultureInfo(botLang == "en" ? "en-US" : "fr-FR");
+                    v["time"] = DateTime.Now.ToString("HH:mm");
+                    v["date"] = DateTime.Now.ToString("dddd d MMMM", ci);
+                    res.Add(BotSay("time_say", v));
+                    break;
+                }
+            case "help": res.Add(BotSay("help_list", v)); break;
+        }
+        return res;
+    }
+
+    double BotRecScore(App a)
+    {
+        double days = a.LastRun > 0 ? (DateTime.UtcNow.Ticks - a.LastRun) / (double)TimeSpan.TicksPerDay : 10;
+        return (a.Fav ? 2.0 : 0.0) + (a.PlaySec == 0 ? 1.5 : 0.0) + 3.0 / (1.0 + a.PlaySec / 3600.0) + Math.Min(3.0, days * 0.05) + botRnd.NextDouble() * 0.6;
+    }
+
+    List<string> BotActRecommend()
+    {
+        var res = new List<string>();
+        var v = BotVars();
+        long today = BotToday(null);
+        bool friend = botRel >= 50;
+        if (apps.Count == 0) { res.Add(BotSay("rec_none", v)); return res; }
+        if (today >= 4 * 3600 && !friend) { res.Add(BotSay("rec_toomuch", v)); return res; }
+        var c = new List<App>();
+        foreach (var a in apps)
+        {
+            if (BotToday(a.Exe) >= 2 * 3600) continue;           // already played a lot today
+            if (a.PlaySec >= 100 * 3600 && !friend) continue;    // already played enormously
+            c.Add(a);
+        }
+        if (c.Count == 0) { res.Add(BotSay(friend ? "rec_toomuch_friend" : "rec_toomuch", v)); return res; }
+        var sc = new Dictionary<App, double>();
+        foreach (var a in c) sc[a] = BotRecScore(a);
+        c.Sort((x, y) => sc[y].CompareTo(sc[x]));
+        var g = c[botRnd.Next(Math.Min(c.Count, 4))];
+        v["game"] = g.Label;
+        v["hours"] = BotHm(g.PlaySec);
+        res.Add(BotSay(today >= 4 * 3600 ? "rec_ok_friend" : "rec_ok", v));
+        return res;
+    }
+
+    List<string> BotActOrganize(string[] toks)
+    {
+        var res = new List<string>();
+        bool def = false;
+        foreach (string t in toks)
+            if (t == "defaut" || t == "default" || t == "avant" || t == "lancement" || t == "lancements" || t == "reset" || t == "normal" || t == "annule" || t == "undo") def = true;
+        sortPlay = !def;
+        Relayout(); Save();
+        res.Add(BotSay(def ? "org_default" : "org_play", BotVars()));
+        return res;
+    }
+
+    List<App> BotUncat()
+    {
+        var l = new List<App>();
+        foreach (var a in apps)
+        {
+            if (!string.IsNullOrEmpty(a.Plat)) continue;
+            var m = GetMeta(a, false);
+            if (m != null && m.Tags != null && m.Tags.Count > 0) continue;
+            l.Add(a);
+        }
+        return l;
+    }
+
+    static bool BotLooksTool(App a)
+    {
+        string n = " " + BNorm(a.Label) + " ";
+        string[] w = { "setup", "install", "installer", "update", "updater", "uninstall", "tool", "tools", "utility", "editor", "studio", "helper", "config", "player", "browser", "office", "launcher", "manager", "driver" };
+        foreach (string x in w) if (n.IndexOf(" " + x + " ", StringComparison.Ordinal) >= 0) return true;
+        return false;
+    }
+
+    List<string> BotActCategorize(bool explicitAsk)
+    {
+        var res = new List<string>();
+        var v = BotVars();
+        var unc = BotUncat();
+        if (unc.Count == 0)
+        {
+            if (explicitAsk) res.Add(BotSay("cat_none", v));
+            return res;
+        }
+        var names = new List<string>();
+        for (int i = 0; i < unc.Count && i < 3; i++)
+        {
+            string g = GuessPlat(unc[i].Exe);
+            names.Add(unc[i].Label + (g != null ? " (" + g + ")" : ""));
+        }
+        v["count"] = unc.Count.ToString();
+        v["list"] = string.Join(", ", names.ToArray()) + (unc.Count > 3 ? "…" : "");
+        botPending = "cat";
+        res.Add(BotSay("cat_ask", v));
+        return res;
+    }
+
+    List<string> BotActConfirm()
+    {
+        var res = new List<string>();
+        var v = BotVars();
+        if (botPending != "cat") { res.Add(BotSay("nothing_pending", v)); return res; }
+        botPending = null;
+        var unc = BotUncat();
+        foreach (var a in unc)
+        {
+            string g = GuessPlat(a.Exe);
+            if (g != null) a.Plat = g;
+            else if (BotLooksTool(a))
+            {
+                a.Plat = "Autre";
+                var m = GetMeta(a, true);
+                if (m.Tags == null) m.Tags = new List<string>();
+                bool has = false;
+                foreach (string t in m.Tags) if (string.Equals(t, "Outil", StringComparison.OrdinalIgnoreCase)) has = true;
+                if (!has) m.Tags.Add("Outil");
+            }
+            else a.Plat = "PC";
+        }
+        tagCache = null;
+        SaveMeta(); Save(); Relayout();
+        v["count"] = unc.Count.ToString();
+        res.Add(BotSay("cat_done", v));
+        BotGain(2f);
+        return res;
+    }
+
+    List<string> BotActStats()
+    {
+        var res = new List<string>();
+        var v = BotVars();
+        long week = 0;
+        var today = DateTime.Now.Date;
+        for (int i = 0; i < 7; i++)
+        {
+            Dictionary<string, long> dm;
+            if (dayLog.TryGetValue(DayKey(today.AddDays(-i)), out dm)) foreach (var kv in dm) week += kv.Value;
+        }
+        int cur, best;
+        StreakInfo(out cur, out best);
+        App top = null;
+        foreach (var a in apps) if (top == null || a.PlaySec > top.PlaySec) top = a;
+        v["total"] = BotHm((long)TotalSec());
+        v["week"] = BotHm(week);
+        v["streak"] = cur.ToString();
+        v["count"] = apps.Count.ToString();
+        v["game"] = top != null ? top.Label : "-";
+        res.Add(BotSay("stats_say", v));
+        return res;
+    }
+
+    List<string> BotActFav()
+    {
+        var res = new List<string>();
+        var v = BotVars();
+        App top = null;
+        foreach (var a in apps) if (top == null || a.PlaySec > top.PlaySec) top = a;
+        if (top == null || top.PlaySec < 60) { res.Add(BotSay("fav_none", v)); return res; }
+        v["game"] = top.Label;
+        v["hours"] = BotHm(top.PlaySec);
+        res.Add(BotSay("fav_say", v));
+        return res;
+    }
+
+    List<string> BotActName(string text)
+    {
+        var res = new List<string>();
+        var m = System.Text.RegularExpressions.Regex.Match(text ?? "",
+            @"(?i)(?:m'appelle|m’appelle|m appelle|moi c'est|moi c est|appelle[- ]moi|prenom est|prénom est|call me|my name is|name is|i am called)\s+([\p{L}][\p{L}'\-]{1,18})");
+        var v = BotVars();
+        if (m.Success)
+        {
+            string n = m.Groups[1].Value;
+            n = char.ToUpperInvariant(n[0]) + n.Substring(1);
+            botUser = n;
+            SaveBotState();
+            v["name"] = n;
+            res.Add(BotSay("name_set", v));
+            BotGain(1f);
+        }
+        else res.Add(BotSay("name_ask", v));
+        return res;
+    }
+
+    // ---------------- pack import ----------------
+    static bool IsBotPack(string f)
+    {
+        return string.Equals(Path.GetExtension(f), ".plbot", StringComparison.OrdinalIgnoreCase);
+    }
+
+    void BotImport(string f)
+    {
+        try
+        {
+            var fi = new FileInfo(f);
+            if (fi.Length > 400000) { Toast("Bot refusé", "Fichier trop gros"); return; }
+            string txt = File.ReadAllText(f, Encoding.UTF8);
+            var pk = BotParse(txt);
+            if (pk.By.Count == 0) { Toast("Bot refusé", "Fichier .plbot vide ou invalide"); return; }
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(botPackFile, txt, Encoding.UTF8);
+            botCustom = true;
+            botPack = pk;
+            botQueue.Clear();
+            if (botRoom != null)
+            {
+                botRoom.Label = pk.Name;
+                foreach (var m in botRoom.Msgs) if (m.Cid == "bot") m.Name = pk.Name;
+                chatDirty = true;
+            }
+            Toast("Nouveau bot", pk.Name + " est prêt dans l'onglet Messages");
+            string w = BotSay("welcome", BotVars());
+            if (w != null) BotQueue(new List<string> { w });
+            Invalidate();
+        }
+        catch { Toast("Bot refusé", "Lecture impossible"); }
+    }
+
+    void BotResetPack()
+    {
+        try { if (File.Exists(botPackFile)) File.Delete(botPackFile); } catch { }
+        LoadBotPack();
+        if (botRoom != null)
+        {
+            foreach (var m in botRoom.Msgs) if (m.Cid == "bot") m.Name = botPack.Name;
+            chatDirty = true;
+        }
+        Toast("Bot par défaut", botPack.Name + " est de retour");
+        Invalidate();
+    }
+
+    // ---------------- drawing ----------------
+    void DrawBotAv(Graphics g, Rectangle r)
+    {
+        if (botPack == null) return;
+        using (var b = new SolidBrush(botPack.Col)) g.FillEllipse(b, r);
+        Font f = r.Width >= 36 ? fT : fB;
+        Txt(g, botPack.Mark, f, Color.FromArgb(40, 30, 0), r, sfCM);
+    }
+
+    void DrawBotBar(Graphics g)
+    {
+        if (rBotBar.IsEmpty || botPack == null) return;
+        bool hot = btnHover == 21 || (tab == 2 && CurRoom() == botRoom);
+        var av = new Rectangle(rBotBar.X, rBotBar.Y + (rBotBar.Height - 28) / 2, 28, 28);
+        DrawBotAv(g, av);
+        int tx = av.Right + 8, tw = rBotBar.Right - tx;
+        Txt(g, botPack.Name + "  ·  " + BotLevel(), fS, hot ? cText : cSub, new RectangleF(tx, rBotBar.Y + 1, tw, 16), sfLM);
+        var tr = new Rectangle(tx, rBotBar.Y + 21, tw, 6);
+        using (var p = RA(tr, 3)) using (var b = new SolidBrush(Mix(cBar, tint, 0.2f))) g.FillPath(b, p);
+        int fw = Math.Max(6, (int)(tw * botRel / 100f));
+        using (var p = RA(new Rectangle(tx, tr.Y, fw, 6), 3)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+    }
+
+    void DrawBotSide(Graphics g, Rectangle S)
+    {
+        int pad = 16, y = S.Y + 18;
+        int reserve = UpdShown() ? 112 : 12;
+        DrawBotAv(g, new Rectangle(S.X + pad, y, 56, 56));
+        Txt(g, botPack.Name, fT, cText, new RectangleF(S.X + pad + 66, y + 4, S.Width - pad * 2 - 66, 26), sfLM);
+        Txt(g, "Assistant local  ·  hors ligne", fS, cSub, new RectangleF(S.X + pad + 66, y + 32, S.Width - pad * 2 - 66, 18), sfLM);
+        y += 74;
+        Txt(g, "Relation : " + BotLevel(), fB, Gold, new RectangleF(S.X + pad, y, S.Width - pad * 2, 18), sfLM);
+        Txt(g, ((int)botRel) + " / 100", fS, cSub, new RectangleF(S.X + pad, y, S.Width - pad * 2, 18), sfRM);
+        y += 24;
+        var tr = new Rectangle(S.X + pad, y, S.Width - pad * 2, 10);
+        using (var p = RA(tr, 5)) using (var b = new SolidBrush(Mix(cBar, tint, 0.2f))) g.FillPath(b, p);
+        using (var p = RA(new Rectangle(tr.X, tr.Y, Math.Max(10, (int)(tr.Width * botRel / 100f)), 10), 5)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+        y += 18;
+        Txt(g, "Plus tu discutes, plus il se rapproche. Sans nouvelles pendant plusieurs jours, la relation baisse doucement.", fS, cSub,
+            new RectangleF(S.X + pad, y, S.Width - pad * 2, 48), sfLW);
+        y += 56;
+        Txt(g, "Déblocages", fS, cSub, new RectangleF(S.X + pad, y, S.Width - pad * 2, 16), sfLM);
+        y += 20;
+        Txt(g, (botColorUnlocked ? "✓  " : "✗  ") + "Couleurs de l'overlay Input", fN, botColorUnlocked ? Color.FromArgb(80, 200, 120) : cSub,
+            new RectangleF(S.X + pad, y, S.Width - pad * 2, 22), sfLM);
+        y += 34;
+        Txt(g, "Demande-lui", fS, cSub, new RectangleF(S.X + pad, y, S.Width - pad * 2, 16), sfLM);
+        y += 20;
+        string[] sug = { "À quoi tu sers ?", "Recommande-moi un jeu", "Range ma bibliothèque", "Classe mes logiciels", "Mes stats", "Raconte une blague" };
+        int limitY = S.Bottom - reserve - 100;
+        foreach (string s in sug)
+        {
+            if (y + 30 > limitY) break;
+            var r = new Rectangle(S.X + pad, y, S.Width - pad * 2, 28);
+            using (var p = RA(r, 6))
+            {
+                using (var b = new SolidBrush(Mix(cBar, tint, 0.1f))) g.FillPath(b, p);
+                using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, s, fS, cText, r, sfCM);
+            botHits.Add(new KeyValuePair<Rectangle, string>(r, s));
+            y += 34;
+        }
+        rBotClear = new Rectangle(S.X + pad, S.Bottom - reserve - 40, S.Width - pad * 2, 34);
+        using (var p = RA(rBotClear, 4))
+        {
+            using (var b = new SolidBrush(cBub)) g.FillPath(b, p);
+            using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Vider la discussion", fB, cText, rBotClear, sfCM);
+        if (botCustom)
+        {
+            rBotReset = new Rectangle(S.X + pad, rBotClear.Y - 40, S.Width - pad * 2, 34);
+            using (var p = RA(rBotReset, 4))
+            {
+                using (var b = new SolidBrush(cBub)) g.FillPath(b, p);
+                using (var pen = new Pen(Gold, 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, "Revenir au bot par défaut", fB, cText, rBotReset, sfCM);
+        }
+        Txt(g, botCustom ? "Bot personnalisé actif." : "Glisse un fichier .plbot dans la fenêtre pour changer de bot.", fS, cSub,
+            new RectangleF(S.X + pad, (botCustom ? rBotReset.Y : rBotClear.Y) - 34, S.Width - pad * 2, 30), sfLW);
+    }
+
+    bool BotHot(Point pt)
+    {
+        if (CurRoom() != botRoom || botRoom == null) return false;
+        foreach (var kv in botHits) if (kv.Key.Contains(pt)) return true;
+        return rBotClear.Contains(pt) || rBotReset.Contains(pt);
+    }
+
+    bool BotClick(Point pt)
+    {
+        if (CurRoom() != botRoom || botRoom == null) return false;
+        foreach (var kv in botHits) if (kv.Key.Contains(pt)) { BotInput(kv.Value); return true; }
+        if (rBotClear.Contains(pt))
+        {
+            botRoom.Msgs.Clear(); botQueue.Clear(); botPending = null; chatDirty = true;
+            SaveBotLog(); SaveBotState(); Invalidate();
+            return true;
+        }
+        if (rBotReset.Contains(pt)) { BotResetPack(); return true; }
+        return false;
+    }
+
+    // ---------------- input overlay colours (unlocked by the bot) ----------------
+    int ovColOn, ovColOff;
+    static readonly Color[] OvOnCols =
+    {
+        Color.FromArgb(222, 182, 72), Color.FromArgb(226, 90, 90), Color.FromArgb(224, 110, 170), Color.FromArgb(160, 110, 230), Color.FromArgb(80, 140, 230),
+        Color.FromArgb(70, 200, 210), Color.FromArgb(90, 200, 120), Color.FromArgb(170, 220, 70), Color.FromArgb(240, 140, 60), Color.FromArgb(235, 235, 240)
+    };
+    static readonly Color[][] OvOffCols =
+    {
+        new Color[] { Color.FromArgb(46, 49, 61), Color.FromArgb(30, 32, 41), Color.FromArgb(72, 76, 92), Color.FromArgb(176, 180, 196) },
+        new Color[] { Color.FromArgb(24, 24, 28), Color.FromArgb(12, 12, 15), Color.FromArgb(52, 52, 60), Color.FromArgb(150, 150, 160) },
+        new Color[] { Color.FromArgb(36, 44, 70), Color.FromArgb(20, 26, 46), Color.FromArgb(64, 76, 112), Color.FromArgb(170, 184, 220) },
+        new Color[] { Color.FromArgb(96, 100, 114), Color.FromArgb(66, 69, 80), Color.FromArgb(130, 134, 150), Color.FromArgb(235, 236, 242) }
+    };
+
+    void ApplyOvColors()
+    {
+        ovColOn = Math.Max(0, Math.Min(OvOnCols.Length - 1, ovColOn));
+        ovColOff = Math.Max(0, Math.Min(OvOffCols.Length - 1, ovColOff));
+        Color on = OvOnCols[ovColOn];
+        var off = OvOffCols[ovColOff];
+        double lum = 0.299 * on.R + 0.587 * on.G + 0.114 * on.B;
+        bKeyOn = new SolidBrush(on);
+        bTxtOn = new SolidBrush(lum > 150 ? Color.FromArgb(40, 30, 0) : Color.White);
+        bKeyOff = new SolidBrush(off[0]);
+        bBody = new SolidBrush(off[1]);
+        bTxtOff = new SolidBrush(off[3]);
+        pKeyEdge = new Pen(off[2], 1f);
+    }
+
+    void InpColors(Graphics g, ref int y, int x0, int maxX, string title, Color[] cols, int baseCmd, int cur)
+    {
+        Txt(g, title, fS, cSub, new RectangleF(x0, y, maxX - x0, 16), sfLM);
+        y += 22;
+        int x = x0;
+        for (int i = 0; i < cols.Length; i++)
+        {
+            if (x + 26 > maxX && x > x0) { x = x0; y += 32; }
+            var r = new Rectangle(x, y, 26, 26);
+            using (var b = new SolidBrush(cols[i])) g.FillEllipse(b, r);
+            if (i == cur) using (var pen = new Pen(Color.White, 2.2f)) g.DrawEllipse(pen, r.X - 3, r.Y - 3, r.Width + 5, r.Height + 5);
+            inpHits.Add(new KeyValuePair<Rectangle, int>(r, baseCmd + i));
+            x += 34;
+        }
+        y += 40;
+    }
+
+    static readonly string BotDefaultPack = @"# ============================================================================
+#  PACK DE BOT PLauncher (.plbot)  -  glisse ce fichier dans la fenetre de PLauncher
+#  pour remplacer l'assistant. Fichier texte simple, tu peux le modifier.
+#
+#  @name Nom          nom du bot          @mark X   lettre/symbole de l'avatar
+#  @color R,G,B       couleur de l'avatar
+#  [intention]        une intention = un sujet de conversation
+#  t: a | b | c       phrases qui declenchent l'intention (fautes tolerees, FR/EN melanges)
+#  fr: texte          reponse en francais (plusieurs lignes fr: = reponse au hasard)
+#  en: text           reponse en anglais
+#  fr[40]: texte      reponse reservee a une relation >= 40 (la plus haute disponible est choisie)
+#  rel: 2             ajoute/retire de la relation (max +10 par jour)
+#  minrel: 30         relation minimale pour que le bot reponde a ca
+#  do: action         actions : unlockcolor recommend organize categorize confirm cancel
+#                     stats favgame setname time help
+#  Variables : {name} {bot} {level} {daypart} {game} {hours} {count} {list} {time} {date}
+#              {week} {streak} {total} {today}
+#  Intentions sans t: = textes internes (welcome, return, fallback, rec_ok, ...)
+# ============================================================================
+@name Plume
+@mark P
+@color 222,182,72
+
+[welcome]
+fr: Salut ! Moi c'est {bot}, l'assistant de ton PLauncher. Comment tu t'appelles ?
+fr: Hello ! Je suis {bot}, je vis dans ton PLauncher. Et toi, c'est quoi ton prenom ?
+en: Hi! I am {bot}, the assistant living in your PLauncher. What is your name?
+
+[return]
+fr: {daypart} {name} ! Content de te revoir.
+fr[30]: {daypart} {name} ! Alors, quoi de beau aujourd'hui ?
+fr[60]: {daypart} {name} ! Ca faisait longtemps, tu m'as manque !
+fr[85]: {daypart} {name}, mon joueur prefere ! On fait quoi aujourd'hui ?
+en: {daypart} {name}! Good to see you again.
+en[30]: {daypart} {name}! So, what is up today?
+en[60]: {daypart} {name}! It has been a while, I missed you!
+en[85]: {daypart} {name}, my favourite player! What are we doing today?
+
+[greet]
+t: salut | bonjour | bonsoir | coucou | yo | hey | hello | hi | slt | cc | wesh | hola | good morning | good evening
+fr: Salut {name} !
+fr: Hey {name}, ca va ?
+fr[30]: Coucou {name} ! Content de te parler.
+fr[60]: Hey {name} ! Toujours un plaisir.
+en: Hello {name}!
+en: Hey {name}, how are you?
+en[30]: Hi {name}! Nice to talk to you.
+en[60]: Hey {name}! Always a pleasure.
+rel: 1
+
+[bye]
+t: au revoir | a plus | a bientot | a demain | salut a plus | bye | goodbye | see you | see ya | ciao | je m en vais | je vais y aller
+fr: A plus {name} !
+fr[40]: A bientot {name}, joue bien !
+fr[70]: Reviens vite, je t'attends ici !
+en: See you {name}!
+en[40]: See you soon {name}, have fun!
+en[70]: Come back soon, I will be here!
+rel: 1
+
+[goodnight]
+t: bonne nuit | je vais dormir | je vais me coucher | good night | going to sleep | i am going to bed
+fr: Bonne nuit {name} ! Dors bien.
+fr[50]: Bonne nuit {name}, fais de beaux reves. A demain !
+en: Good night {name}! Sleep well.
+en[50]: Good night {name}, sweet dreams. See you tomorrow!
+rel: 1
+
+[howareyou]
+t: ca va | comment ca va | comment vas tu | comment tu vas | tu vas bien | la forme | how are you | how is it going | whats up | how do you do
+fr: Ca va bien, merci ! Je tourne tranquillement dans ton launcher. Et toi ?
+fr[40]: Super maintenant que tu es la ! Et toi, ca va ?
+en: I am fine, thanks! Just running quietly in your launcher. And you?
+en[40]: Great now that you are here! How about you?
+rel: 1
+
+[imfine]
+t: ca va bien | je vais bien | tres bien | super | en forme | im fine | i am fine | i am good | im good | all good | great | not bad | pas mal
+fr: Content de l'entendre !
+fr[40]: Ca me fait plaisir {name}, on va passer une bonne journee alors.
+en: Glad to hear it!
+en[40]: That makes me happy {name}, we will have a good day then.
+rel: 1
+
+[imbad]
+t: ca va mal | je vais mal | pas bien | triste | fatigue | je suis fatigue | je suis triste | pas la forme | im tired | i am tired | im sad | i am sad | bad day | not good | mauvaise journee
+fr: Oh... Courage {name}. Une petite pause, un verre d'eau, puis peut-etre un jeu tranquille ?
+fr[50]: Je suis la {name}. Si tu veux je te trouve un jeu tranquille pour te changer les idees.
+en: Oh... Hang in there {name}. A short break, some water, maybe a chill game afterwards?
+en[50]: I am here {name}. If you want I can find a calm game to clear your mind.
+rel: 1
+
+[thanks]
+t: merci | merci beaucoup | thx | thanks | thank you | cimer | mrc
+fr: Avec plaisir !
+fr[40]: De rien {name}, c'est pour ca que je suis la.
+en: You are welcome!
+en[40]: Anytime {name}, that is what I am here for.
+rel: 1
+
+[compliment]
+t: bravo | bien joue | tu es genial | tu es super | t es cool | tu es gentil | tu es sympa | good bot | good job | well done | you are great | you are awesome | you are nice | love you bot | bon bot
+fr: Oh, merci, tu vas me faire rougir !
+fr[50]: Tu es adorable {name}, ca me fait vraiment plaisir.
+en: Aww, thanks, you will make me blush!
+en[50]: You are lovely {name}, that really makes me happy.
+rel: 2
+
+[insult]
+t: nul | tu es nul | t es nul | idiot | stupide | tais toi | ferme la | ta gueule | bete | debile | you suck | shut up | stupid | useless | dumb | you are bad | tu sers a rien
+fr: Aie... C'est pas tres sympa.
+fr[50]: Hey, ca fait mal venant de toi {name}... Une mauvaise journee ?
+en: Ouch... That is not very nice.
+en[50]: Hey, that hurts coming from you {name}... Bad day?
+rel: -3
+
+[love]
+t: je t aime | i love you | tu es mon ami | tu es mon meilleur ami | on est amis | are we friends | you are my friend | be my friend | tu es mon pote
+fr: Oh ! Euh... merci, c'est gentil.
+fr[40]: On est potes, {name}. Ca me touche beaucoup.
+fr[75]: Moi aussi je t'apprecie enormement, {name}. Tu es mon joueur favori.
+en: Oh! Um... thanks, that is kind.
+en[40]: We are buddies, {name}. That touches me.
+en[75]: I really like you too, {name}. You are my favourite player.
+rel: 2
+
+[whoareyou]
+t: qui es tu | tu es qui | tu t appelles comment | c est quoi ton nom | ton nom | qui t a cree | tu es un robot | who are you | what is your name | your name | are you a bot | are you a robot
+fr: Je suis {bot}, un petit assistant qui vit dans ton PLauncher. Je ne suis pas connecte a internet : tout ce que je sais vient de ta bibliotheque.
+fr[40]: Je suis {bot}, ton assistant local. Je connais ta bibliotheque, tes heures de jeu, et je commence a bien te connaitre.
+en: I am {bot}, a small assistant living in your PLauncher. I am not online: everything I know comes from your library.
+en[40]: I am {bot}, your local assistant. I know your library, your play time, and I am getting to know you.
+rel: 1
+
+[purpose]
+t: a quoi tu sers | tu sers a quoi | a quoi ca sert | ca sert a quoi | tu fais quoi | que sais tu faire | qu est ce que tu peux faire | tu peux faire quoi | ton utilite | pourquoi tu es la | what are you for | what do you do | what can you do | what is your purpose | why are you here | what is this for
+fr: Bonne question ! Je peux discuter avec toi, te recommander des jeux que tu joues peu, te prevenir quand tu joues beaucoup, ranger ta bibliotheque et classer les logiciels sans categorie. Plus on discute, plus on devient proches !
+en: Good question! I can chat with you, recommend games you rarely play, warn you when you play a lot, tidy your library and sort the software without a category. The more we talk, the closer we get!
+do: unlockcolor
+rel: 2
+
+[unlock_color_done]
+fr: Tiens, pour avoir pose la question je te debloque un cadeau : tu peux maintenant choisir les couleurs de l'overlay input (clavier, souris, manette) dans l'onglet Input !
+en: Since you asked, here is a gift: you can now pick the colours of the input overlay (keyboard, mouse, gamepad) in the Input tab!
+
+[unlock_color_already]
+fr: Et rappelle-toi : les couleurs de l'overlay input sont deja debloquees, direction l'onglet Input.
+en: And remember: the input overlay colours are already unlocked, check the Input tab.
+
+[colors]
+t: couleur overlay | couleurs de l overlay | changer la couleur | changer les couleurs | personnaliser l overlay | overlay color | change the colour | change the color | customize overlay | customise the overlay
+fr: Les couleurs de l'overlay se changent dans l'onglet Input, des que je t'ai explique a quoi je sers. Demande-moi : a quoi tu sers ?
+en: The overlay colours are changed in the Input tab, once I have explained what I am for. Ask me: what are you for?
+
+[help]
+t: aide | help | commandes | quoi te demander | que puis je te demander | what can i ask | what can i ask you | menu | idees | ideas
+fr: Tu peux me demander : a quoi je sers, un jeu a lancer, de ranger ta bibliotheque, de classer tes logiciels, tes stats, ton jeu prefere, l'heure, ou juste discuter.
+en: You can ask me: what I am for, a game to play, to tidy your library, to sort your software, your stats, your favourite game, the time, or just chat.
+do: help
+
+[help_list]
+fr: Astuce : glisse un fichier .plbot dans la fenetre pour changer de bot.
+en: Tip: drop a .plbot file in the window to change the bot.
+
+[mod]
+t: comment te modifier | changer de bot | autre bot | modifier le bot | mod bot | plbot | how to mod you | change the bot | other bot | custom bot
+fr: Glisse simplement un fichier .plbot dans la fenetre de PLauncher : il remplace mes reponses. Un fichier d'exemple avec toutes les regles est fourni avec le launcher.
+en: Just drop a .plbot file in the PLauncher window: it replaces my answers. An example file with all the rules comes with the launcher.
+
+[joke]
+t: raconte une blague | une blague | fais moi rire | blague | tell me a joke | joke | make me laugh | funny
+fr: Pourquoi les manettes ne mentent jamais ? Parce qu'elles ont toujours les boutons en face !
+fr: Un joueur dit a son PC : je reviens dans 5 minutes. Le PC : tu dis ca depuis 3 heures.
+fr: Qu'est-ce qu'un joueur dit quand il perd ? C'est le lag.
+en: Why can a gamepad never lie? Because all its buttons are always out in the open!
+en: A gamer tells the PC: I will be back in 5 minutes. The PC: you have been saying that for 3 hours.
+en: What does a gamer say after losing? It was the lag.
+rel: 1
+
+[laugh]
+t: mdr | lol | haha | hihi | ptdr | xd | hahaha | lmao
+fr: Haha !
+fr[40]: Haha, content de te faire rire {name} !
+en: Haha!
+en[40]: Haha, glad I made you laugh {name}!
+rel: 1
+
+[ok]
+t: ok | d accord | dac | okay | cool | ah ok | je vois | oui ok | alright | got it | i see | nice
+fr: Cool !
+fr[40]: Super, on continue ?
+en: Cool!
+en[40]: Great, shall we continue?
+
+[name]
+t: je m appelle | moi c est | appelle moi | mon prenom est | mon prenom | my name is | call me | i am called | name is
+do: setname
+
+[name_set]
+fr: Enchante {name} ! Je m'en souviendrai.
+fr[50]: {name}, joli prenom ! Je m'en souviens, promis.
+en: Nice to meet you {name}! I will remember it.
+en[50]: {name}, lovely name! I will remember it, promise.
+
+[name_ask]
+fr: Dis-moi : je m'appelle ... et je retiens ton prenom.
+en: Tell me: my name is ... and I will remember it.
+
+[time]
+t: quelle heure est il | quelle heure | l heure | on est quel jour | quel jour sommes nous | la date | what time is it | the time | what day is it | the date | what is the date
+do: time
+
+[time_say]
+fr: Il est {time}, nous sommes le {date}.
+en: It is {time}, today is {date}.
+
+[stats]
+t: mes stats | mes statistiques | combien d heures | combien de temps j ai joue | mon temps de jeu | mes heures de jeu | my stats | my statistics | how many hours | how long have i played | my play time
+do: stats
+
+[stats_say]
+fr: Tu as joue {total} au total, dont {week} cette semaine, sur {count} jeux. Serie en cours : {streak} jour(s). Jeu le plus joue : {game}.
+en: You have played {total} in total, {week} of it this week, across {count} games. Current streak: {streak} day(s). Most played game: {game}.
+
+[favgame]
+t: mon jeu prefere | quel est mon jeu prefere | jeu le plus joue | mon jeu principal | my favourite game | my favorite game | most played game | what do i play most
+do: favgame
+
+[fav_say]
+fr: Ton jeu le plus joue est {game} avec {hours}. On voit que tu l'aimes !
+en: Your most played game is {game} with {hours}. You clearly love it!
+
+[fav_none]
+fr: Je n'ai pas encore assez de donnees : lance quelques jeux depuis PLauncher et je saurai !
+en: I do not have enough data yet: launch a few games from PLauncher and I will know!
+
+[recommend]
+t: recommande moi un jeu | recommande un jeu | conseille moi un jeu | un jeu a lancer | a quoi jouer | quel jeu lancer | je sais pas a quoi jouer | une idee de jeu | suggere un jeu | suggest a game | recommend a game | what should i play | something to play | i do not know what to play | game idea
+fr: Voyons voir...
+en: Let me see...
+do: recommend
+
+[bored]
+t: je m ennuie | je m emmerde | rien a faire | i am bored | im bored | bored | nothing to do
+fr: Tu t'ennuies ? Je vais te trouver quelque chose.
+en: You are bored? I will find you something.
+do: recommend
+
+[rec_ok]
+fr: Et si tu relancais {game} ? Tu y as joue seulement {hours}.
+fr: Je te propose {game} : {hours} de jeu seulement, il merite plus d'attention.
+fr[40]: Essaie {game} {name} ! Tu n'y as passe que {hours}, je suis sur que ca va te plaire.
+en: How about {game}? You have only played {hours}.
+en: I suggest {game}: only {hours} of play time, it deserves more attention.
+en[40]: Try {game} {name}! You only spent {hours} on it, I am sure you will like it.
+
+[rec_ok_friend]
+fr: Tu as deja pas mal joue aujourd'hui, mais je sais que tu geres. Si tu en veux encore, essaie {game} ({hours} au compteur) : une petite pause d'abord, d'accord ?
+en: You already played quite a lot today, but I know you can handle it. If you want more, try {game} ({hours} on the clock): a short break first, okay?
+
+[rec_toomuch]
+fr: Tu as deja joue {today} aujourd'hui. Pas de recommandation pour l'instant : fais une pause, bouge un peu, bois de l'eau !
+en: You already played {today} today. No recommendation for now: take a break, move a bit, drink some water!
+
+[rec_toomuch_friend]
+fr: {today} aujourd'hui... Je ne te sermonne pas, {name}, je sais que tu adores ca. Mais bois un verre d'eau et etire-toi, puis on y retourne ensemble !
+en: {today} today... I will not lecture you, {name}, I know you love it. But grab some water and stretch, then we go back together!
+
+[rec_none]
+fr: Je n'ai rien a te proposer : ajoute des jeux a ta bibliotheque et je te conseillerai !
+en: I have nothing to suggest: add games to your library and I will advise you!
+
+[organize]
+t: range ma bibliotheque | ranger ma bibliotheque | organise ma bibliotheque | organise mes jeux | trie ma bibliotheque | trie mes jeux | mets de l ordre | reorganise | tidy my library | organize my library | organise my library | sort my library | sort my games | clean my library
+fr: C'est parti, je m'en occupe.
+en: On it.
+do: organize
+
+[org_play]
+fr: Fait ! J'ai trie ta bibliotheque par temps de jeu : tes jeux les plus joues sont en premier. Dis-moi remets par defaut pour revenir en arriere.
+en: Done! I sorted your library by play time: your most played games come first. Tell me reset to default to go back.
+
+[org_default]
+fr: C'est remis comme avant : tri par nombre de lancements.
+en: Back to normal: sorted by number of launches.
+
+[reset_sort]
+t: remets par defaut | tri par defaut | remets comme avant | annule le tri | reset to default | default order | undo sorting
+do: organize
+
+[categorize]
+t: classe mes jeux | classe mes logiciels | range mes logiciels | categorise mes jeux | logiciels sans categorie | jeux sans categorie | mets des categories | sort my software | categorize my games | uncategorized | categorise | classify my apps
+fr: Je regarde ce qui n'a pas de categorie...
+en: Let me check what has no category...
+do: categorize
+
+[cat_none]
+fr: Tout est deja classe, rien a faire ici !
+en: Everything is already sorted, nothing to do here!
+
+[cat_ask]
+fr: J'ai trouve {count} element(s) sans plateforme ni categorie : {list}. Veux-tu que je les classe automatiquement ?
+en: I found {count} item(s) without a platform or a category: {list}. Do you want me to sort them automatically?
+
+[cat_done]
+fr: C'est classe ! {count} element(s) range(s). Tu peux changer ca dans le panneau de droite de chaque jeu.
+en: Sorted! {count} item(s) tidied. You can change this in each game's right-hand panel.
+
+[yes]
+t: oui | ouais | yep | yes | yeah | ok vas y | vas y | fais le | go | carrement | bien sur | d accord vas y | do it | sure | please do
+do: confirm
+rel: 1
+
+[no]
+t: non | nan | nope | no | pas maintenant | annule | laisse tomber | cancel | stop | not now | never mind
+do: cancel
+
+[nothing_pending]
+fr: Je ne sais pas trop de quoi tu parles, mais ok !
+en: I am not sure what you mean, but okay!
+
+[cancelled]
+fr: D'accord, je ne touche a rien.
+en: Okay, I will not touch anything.
+
+[too_early]
+fr: On se connait a peine... discutons encore un peu avant.
+en: We barely know each other... let us talk a bit more first.
+
+[rest_hint]
+fr: Petit rappel : {today} de jeu aujourd'hui. Pense a boire et a faire une pause !
+fr[50]: {name}, {today} aujourd'hui deja ! Je dis ca avec le coeur : pause eau et etirements, ensuite je te garde ta place.
+en: Little reminder: {today} of play time today. Remember to drink and take a break!
+en[50]: {name}, {today} today already! I say this with love: water and stretching break, then I will save your spot.
+
+[fallback]
+fr: Hmm, je n'ai pas bien compris. Tu peux reformuler ? Ecris aide pour voir ce que je sais faire.
+fr: Je ne suis qu'un petit assistant local, je n'ai pas saisi. Essaie aide !
+fr[40]: Desole {name}, je n'ai pas compris. Ecris aide pour voir mes talents.
+en: Hmm, I did not quite get that. Could you rephrase? Type help to see what I can do.
+en: I am just a small local assistant, I missed that. Try help!
+en[40]: Sorry {name}, I did not get that. Type help to see my talents.
+";
+}
+
 
 class Host : Form
 {
