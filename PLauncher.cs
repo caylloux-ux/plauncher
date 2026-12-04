@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyFileVersion("0.2.1.0")]
 
 class App
 {
@@ -1679,7 +1679,7 @@ partial class Canvas : Control
         if (rTabLib.Contains(p)) return 12;
         if (rTabMsg.Contains(p)) return 19;
         if (rTabInp.Contains(p)) return 20;
-        if (!rBotBar.IsEmpty && rBotBar.Contains(p)) return 21;
+        if (tab != 2 && !rBotBar.IsEmpty && rBotBar.Contains(p)) return 21;
         if (rAvatar.Contains(p)) return 13;
         if (rBgBtn.Contains(p)) return 14;
         if (rTagL.Contains(p)) return 15;
@@ -3134,7 +3134,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.2.0";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.2.1";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -4511,6 +4511,8 @@ partial class Canvas
             rAvatar = Rectangle.Empty; rLink = Rectangle.Empty; rRoul = Rectangle.Empty; rHub = Rectangle.Empty;
             rBin = new Rectangle(rGear.X - 8 - 44, y, 44, BtnH);
         }
+        // mode Online : espace à part, seules les réglages restent
+        if (tab == 2 && !lite) { rAvatar = Rectangle.Empty; rLink = Rectangle.Empty; rRoul = Rectangle.Empty; rHub = Rectangle.Empty; rBin = Rectangle.Empty; }
         rDark = Rectangle.Empty; rInfo = Rectangle.Empty; rDel = Rectangle.Empty; rPanel = Rectangle.Empty;
         LayoutNav();
 
@@ -4573,10 +4575,10 @@ partial class Canvas
         rLogo = new Rectangle(18, (navH - 28) / 2, 28, 28);
         rTabHome = new Rectangle(58, 0, 86, navH);
         rTabLib = new Rectangle(rTabHome.Right, 0, 128, navH);
-        rTabMsg = new Rectangle(rTabLib.Right, 0, 116, navH);
-        rTabInp = new Rectangle(rTabMsg.Right, 0, 86, navH);
+        rTabInp = new Rectangle(rTabLib.Right, 0, 86, navH);
+        rTabMsg = new Rectangle(rTabInp.Right, 0, 116, navH);
         if (lite) { rTabHome = Rectangle.Empty; rTabLib = Rectangle.Empty; rTabMsg = Rectangle.Empty; rTabInp = Rectangle.Empty; }
-        int sx = lite ? rLogo.Right + 14 : rTabInp.Right + 16;
+        int sx = lite ? rLogo.Right + 14 : rTabMsg.Right + 16;
         rBotBar = Rectangle.Empty;
         int sw = Math.Max(110, Math.Min(460, (lite ? rBin.X : rHub.X) - 16 - sx));
         rSrchField = new Rectangle(sx, (navH - 34) / 2, sw, 34);
@@ -4751,10 +4753,18 @@ partial class Canvas
         }
         DrawTab(g, rTabHome, "Accueil", tab == 0, btnHover == 11);
         DrawTab(g, rTabLib, "Bibliothèque", tab == 1, btnHover == 12);
-        DrawTab(g, rTabMsg, "Online", tab == 2, btnHover == 19);
-        DrawMsgBadge(g);
-        if (tab == 2) OlChips(g);
         DrawTab(g, rTabInp, "Input", tab == 3, btnHover == 20);
+        DrawOnlineTab(g);
+        DrawMsgBadge(g);
+        if (tab == 2)
+        {
+            OlChips(g);
+            if (btnHover == 5 || setOpen)
+                using (var p = RA(rGear, 4))
+                using (var b = new SolidBrush(Color.FromArgb(28, tint))) g.FillPath(b, p);
+            DrawGear(g, rGear.X + rGear.Width / 2f, rGear.Y + rGear.Height / 2f, setOpen ? Gold : cSub);
+            return;
+        }
         DrawBotBar(g);
         if (tab < 2) DrawSearch(g);
         DrawTrashBtn(g);
@@ -4773,6 +4783,20 @@ partial class Canvas
         DrawGear(g, rGear.X + rGear.Width / 2f, rGear.Y + rGear.Height / 2f, setOpen ? Gold : cSub);
     }
 
+    // onglet Online : cadre bleu nuit, écriture dorée (style du logo)
+    void DrawOnlineTab(Graphics g)
+    {
+        var r = Rectangle.Inflate(rTabMsg, -4, 0); r.Y = 9; r.Height = navH - 18;
+        bool on = tab == 2, hot = btnHover == 19;
+        using (var p = RA(r, 8))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(on ? 26 : 18, on ? 40 : 30, on ? 100 : 78))) g.FillPath(b, p);
+            if (hot && !on) using (var b = new SolidBrush(Color.FromArgb(24, Gold))) g.FillPath(b, p);
+            using (var pen = new Pen(Color.FromArgb(on ? 255 : 130, Gold), on ? 1.6f : 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Online", fT, Gold, r, sfCM);
+    }
+
     void DrawTab(Graphics g, Rectangle r, string text, bool on, bool hot)
     {
         Txt(g, text, fT, on || hot ? cText : cSub, r, sfCM);
@@ -4785,6 +4809,19 @@ partial class Canvas
 
     void DrawAvatar(Graphics g, Rectangle r)
     {
+        Image oa = OlOn && OlLogged ? OlAvatarOf(OlPseudo) : null;
+        if (oa != null)
+        {
+            var sto = g.Save();
+            using (var gpo = new GraphicsPath())
+            {
+                gpo.AddEllipse(r);
+                g.SetClip(gpo, CombineMode.Intersect);
+            }
+            g.DrawImage(oa, r);
+            g.Restore(sto);
+            return;
+        }
         if (avatar != null)
         {
             var st = g.Save();
@@ -5153,6 +5190,7 @@ partial class Canvas
 
     void SetAvatar(string f)
     {
+        if (OlOn && OlLogged) { OlUploadAvatarFile(f); return; }   // un seul profil : la photo du compte Online
         try
         {
             Bitmap src;
@@ -7330,6 +7368,7 @@ partial class Canvas
     // display name: the custom one if set, else the Windows user name
     string ProfName()
     {
+        if (OlOn && OlLogged && !string.IsNullOrEmpty(OlPseudo)) return OlPseudo;   // un seul profil : celui du compte Online
         if (!nameLoaded)
         {
             nameLoaded = true;
@@ -7361,6 +7400,7 @@ partial class Canvas
 
     void EditName()
     {
+        if (OlOn && OlLogged) return;   // le pseudo est celui du compte Online (changement via demande au développeur)
         EditText(ProfNameRect(), ProfName(), false, v =>
         {
             v = (v ?? "").Replace('|', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
@@ -13573,6 +13613,7 @@ static class PlumeEngine
         voWhen = R(@"\b(rdv|rendez[- ]vous|meet|retrouve\w*|ce soir|demain|tonight|tomorrow|samedi|dimanche|saturday|sunday|manana|heute abend|morgen|a \d{1,2}h)\b"),
         thSpec = R(@"\b(ce soir|demain|cette nuit|tonight|tomorrow|this (week|weekend)|manana|esta noche|heute abend|morgen|devant chez|ton (adresse|ecole|travail)|your (address|school|work|house)|couteau|knife|arme|gun|pistolet|pistola|messer|waffe|\d{1,2}h\d{0,2})\b"),
         haHost = R(@"\b(connard|connasse|salope|pute|encule|enfoire|fdp|ntm|tg|ferme ta gueule|degage|suicide[- ]toi|va (mourir|te pendre)|kys|kill yourself|loser|idiot|stupid|asshole|bitch|retard|hijo de puta|idiota|cabron|arschloch|hurensohn|scheisse|wichser)\b"),
+        haSlur = R(@"\b(negres?(sses?)?|niggers?|bougnoules?|bicots?|youpins?|chintoques?|faggots?|sales? (noirs?|negres?|arabes?|juifs?|blancs?|chinois|musulmans?|rebeus?|pd|pedes?|tapettes?|ratons?)|sale race|retourne dans ton pays|go back to your country)\b"),
         haTarget = R(@"\b(tu|toi|ton|ta|tes|t'|you|your|u|ur|eres|tus|du|dich|dein\w*)\b"),
         spamPromo = R(@"\b(gagn\w+|free|gratuit|promo|bonus)\b");
     static readonly System.Text.RegularExpressions.Regex[] thDirect = new System.Text.RegularExpressions.Regex[] {
@@ -13660,6 +13701,7 @@ static class PlumeEngine
         if (words.Length >= 8) { var set = new Dictionary<string, bool>(); foreach (var w in words) set[w] = true; rep = (double)set.Count / words.Length < 0.4; }
         if (links >= 3 || (links >= 1 && (caps > 0.7 || rep)))
             cands.Add(new Cand { Cat = "spam", Risk = links >= 3 && spamPromo.IsMatch(n) ? 2 : 1, Conf = 0.6, Expl = "Spam : message répétitif ou saturé de liens." });
+        if (haSlur.IsMatch(n)) cands.Add(new Cand { Cat = "haine", Risk = 2, Conf = 0.8, Expl = "Insulte raciste ou haineuse : examen humain." });
         if (haHost.Matches(n).Count >= 2 && haTarget.IsMatch(n)) cands.Add(new Cand { Cat = "harcelement", Risk = 1, Conf = 0.5, Expl = "Insultes dirigées (seule la répétition est retenue)." });
         if (cands.Count == 0) return res;
 
@@ -13708,7 +13750,7 @@ partial class Canvas
     string olUrl = "", olDev = "", olRole = "user", olMsg, olLastErr, olRecovery, olPostMsg, olDmMsg;
     bool olAdmin, olBusy, olAdding, olNewPublic, olPolicyOk, olFeedBusy, olCanSend, olGifStrip;
     List<OlAcc> olAccs = new List<OlAcc>();
-    int olCur = -1, olSub, olFocus, olSy, olMax, olUnread, olReq, olConvBack;
+    int olCur = -1, olSub = 2, olFocus, olSy, olMax, olUnread, olReq, olConvBack;
     Dictionary<string, object> olMe, olPeerProf;
     string[] olF = new string[12];
     List<OlHit> olHits = new List<OlHit>();
@@ -13721,7 +13763,7 @@ partial class Canvas
     List<object> olCmts = new List<object>();
     byte[] olPostImg; string olPostImgName;
     // amis / messages
-    List<object> olFriends = new List<object>(), olReqs = new List<object>(), olChats = new List<object>(), olSearchRes;
+    List<object> olFollowing = new List<object>(), olFollowers = new List<object>(), olFriends = new List<object>(), olReqs = new List<object>(), olChats = new List<object>(), olSearchRes;
     string olPeer; long olLastId;
     List<Dictionary<string, object>> olMsgs = new List<Dictionary<string, object>>();
     Dictionary<string, Image> olAv = new Dictionary<string, Image>(), olImg = new Dictionary<string, Image>();
@@ -13910,6 +13952,7 @@ partial class Canvas
             case "too_big": return "Image trop lourde (400 Ko maximum, elle est normalement réduite automatiquement).";
             case "image_quota": return "3 photos par jour maximum : réessaie demain.";
             case "image_rate": return "Une photo par heure maximum : réessaie plus tard (tu peux publier du texte seul).";
+            case "avatar_daily": return "Une seule photo de profil par jour.";
             case "images_disabled": return "Les images sont désactivées dans les messages privés.";
             case "bad_type": return "Format d'image non pris en charge.";
             case "media_disabled": return "Les images ne sont pas activées sur le serveur.";
@@ -13930,9 +13973,17 @@ partial class Canvas
                 string r = Js.S(jo, "role"); if (r != null) olRole = r;
                 Invalidate(Rectangle.Inflate(rTabMsg, 8, 8));
             }
-            else if (sc == 401) OlDropCur();
+            else if (sc == 401) OlUnauth(); else olFail401 = 0;
         });
         if (tab == 2 && olSub == 2 && olPeer != null) OlFetchMsgs();
+    }
+
+    int olFail401;
+    // une session n'est abandonnée qu'après deux refus consécutifs (évite une déconnexion sur un échec isolé)
+    void OlUnauth()
+    {
+        olFail401++;
+        if (olFail401 >= 2) { olFail401 = 0; OlDropCur(); }
     }
 
     void OlDropCur()
@@ -13950,7 +14001,7 @@ partial class Canvas
         OlCall("GET", "/v1/me", null, delegate (int sc, Dictionary<string, object> jo)
         {
             if (sc == 200) { olMe = jo; olRole = Js.S(jo, "role") ?? "user"; olAdmin = Js.B(jo, "admin"); }
-            else if (sc == 401) OlDropCur();
+            else if (sc == 401) OlUnauth(); else olFail401 = 0;
             Invalidate();
         });
     }
@@ -13983,13 +14034,13 @@ partial class Canvas
     {
         olChipHits.Clear();
         var list = new List<KeyValuePair<int, string>>();
-        list.Add(new KeyValuePair<int, string>(0, "Messages"));
+        list.Add(new KeyValuePair<int, string>(2, "Messages"));
+        list.Add(new KeyValuePair<int, string>(0, "Groupes"));
         list.Add(new KeyValuePair<int, string>(1, "Publications"));
-        list.Add(new KeyValuePair<int, string>(2, "Amis"));
         list.Add(new KeyValuePair<int, string>(3, OlLogged ? "Compte" : "Connexion"));
         if (olRole == "supporter") list.Add(new KeyValuePair<int, string>(4, "Validation"));
         DevChips(list);
-        int x = rTabInp.Right + 16;
+        int x = rTabMsg.Right + 16;
         foreach (var kv in list)
         {
             int w = (int)g.MeasureString(kv.Value, fB).Width + 24;
@@ -14311,6 +14362,11 @@ partial class Canvas
             if (d.ShowDialog() != DialogResult.OK) return;
             path = d.FileName;
         }
+        OlUploadAvatarFile(path);
+    }
+
+    void OlUploadAvatarFile(string path)
+    {
         try
         {
             byte[] jpg;
@@ -14329,7 +14385,8 @@ partial class Canvas
             OlRaw("PUT", "/v1/avatar", jpg, "image/jpeg", null, delegate (int sc, byte[] bytes)
             {
                 if (sc == 200) { olAv.Remove(OlPseudo.ToLowerInvariant()); olTried.Remove("av:" + OlPseudo.ToLowerInvariant()); olMsg = "Photo mise à jour."; OlRefreshMe(); }
-                else olMsg = "Photo refusée (format ou taille).";
+                else if (sc == 429) olMsg = "Une seule photo de profil par jour : réessaie demain.";
+                else olMsg = "Photo refusée (code " + sc + ").";
                 Invalidate();
             });
         }
@@ -14763,7 +14820,7 @@ partial class Canvas
     // ================= amis et messages privés =================
     void OlLoadFriends()
     {
-        OlCall("GET", "/v1/friends", null, delegate (int sc, Dictionary<string, object> jo) { if (sc == 200) olFriends = Js.A(jo, "friends"); Invalidate(); });
+        OlCall("GET", "/v1/friends", null, delegate (int sc, Dictionary<string, object> jo) { if (sc == 200) { olFriends = Js.A(jo, "friends"); olFollowing = Js.A(jo, "following"); olFollowers = Js.A(jo, "followers"); } Invalidate(); });
         OlCall("GET", "/v1/follow/requests", null, delegate (int sc, Dictionary<string, object> jo) { if (sc == 200) olReqs = Js.A(jo, "requests"); Invalidate(); });
         OlCall("GET", "/v1/dm", null, delegate (int sc, Dictionary<string, object> jo) { if (sc == 200) olChats = Js.A(jo, "chats"); Invalidate(); });
     }
@@ -15007,13 +15064,33 @@ partial class Canvas
             }
             if (olChats.Count == 0) { Txt(g, "Aucune conversation.", fS, cSub, new RectangleF(left.X + 14, y, lw - 28, 20), sfLM); y += 26; }
             y += 6;
-            Txt(g, "Amis", fB, cSub, new RectangleF(left.X + 14, y, lw - 28, 20), sfLM); y += 24;
+            Txt(g, "Amis (abonnement mutuel)", fB, cSub, new RectangleF(left.X + 14, y, lw - 28, 20), sfLM); y += 24;
             foreach (object fx in olFriends)
             {
                 string fp = Js.S(fx, "pseudo") ?? "?";
                 y = OlPersonRow(g, left.X, y, lw, fp, Js.B(fx, "online") ? "En ligne" : "", Js.B(fx, "online"), 0, delegate { OlOpenPeer(fp); });
             }
             if (olFriends.Count == 0) { Txt(g, "Abonne-toi à quelqu'un qui te suit aussi pour devenir amis.", fS, cSub, new RectangleF(left.X + 14, y, lw - 28, 40), sfLW); y += 46; }
+            if (olFollowing.Count > 0)
+            {
+                y += 6;
+                Txt(g, "Abonnements", fB, cSub, new RectangleF(left.X + 14, y, lw - 28, 20), sfLM); y += 24;
+                foreach (object gx in olFollowing)
+                {
+                    string gp = Js.S(gx, "pseudo") ?? "?";
+                    y = OlPersonRow(g, left.X, y, lw, gp, Js.B(gx, "online") ? "En ligne" : "", Js.B(gx, "online"), 0, delegate { OlOpenPeer(gp); });
+                }
+            }
+            if (olFollowers.Count > 0)
+            {
+                y += 6;
+                Txt(g, "Abonnés", fB, cSub, new RectangleF(left.X + 14, y, lw - 28, 20), sfLM); y += 24;
+                foreach (object hx in olFollowers)
+                {
+                    string hp = Js.S(hx, "pseudo") ?? "?";
+                    y = OlPersonRow(g, left.X, y, lw, hp, Js.B(hx, "online") ? "En ligne" : "", Js.B(hx, "online"), 0, delegate { OlOpenPeer(hp); });
+                }
+            }
         }
         olMax = Math.Max(0, y + olSy - a.Bottom + 20);
         g.Restore(st);
