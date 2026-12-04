@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.1.3.0")]
-[assembly: AssemblyFileVersion("0.1.3.0")]
+[assembly: AssemblyVersion("0.1.4.0")]
+[assembly: AssemblyFileVersion("0.1.4.0")]
 
 class App
 {
@@ -1558,13 +1558,13 @@ partial class Canvas : Control
         Txt(g, "Pleine (défaut)", fN, shrink ? cText : dk, rSegA, sfCM);
         Txt(g, "Rapetissée", fN, shrink ? dk : cText, rSegB, sfCM);
 
-        Txt(g, "Barre de la corbeille", fN, cText, new RectangleF(ix, y0 + 66, iw - 56, 26), sfLM);
+        Txt(g, "Barre de la corbeille", fN, cText, new RectangleF(ix, y0 + 358, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwBar, showBar);
-        Txt(g, "Palette transparente", fN, cText, new RectangleF(ix, y0 + 104, iw - 56, 26), sfLM);
+        Txt(g, "Palette transparente", fN, cText, new RectangleF(ix, y0 + 396, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwWheel, wheelTrans);
 
-        Txt(g, "Durée des animations", fB, cText, new RectangleF(ix, y0 + 142, iw - 50, 20), sfLM);
-        Txt(g, animLv + " s", fB, gold, new RectangleF(P.Right - 16 - 50, y0 + 142, 50, 20), sfRM);
+        Txt(g, "Durée des animations", fB, cText, new RectangleF(ix, y0 + 66, iw - 50, 20), sfLM);
+        Txt(g, animLv + " s", fB, gold, new RectangleF(P.Right - 16 - 50, y0 + 66, 50, 20), sfRM);
         int tx0 = rSlider.X, tx1 = rSlider.Right, ty = rSlider.Y + rSlider.Height / 2;
         int kx = tx0 + (tx1 - tx0) * animLv / 5;
         using (var pen = new Pen(Mix(cBar, tint, 0.18f), 4f))
@@ -1586,8 +1586,9 @@ partial class Canvas : Control
         using (var pen = new Pen(gold, 2f)) g.DrawEllipse(pen, kx - 9, ty - 9, 18, 18);
         Txt(g, "0 s", fS, cSub, new RectangleF(tx0 - 8, ty + 12, 40, 16), sfLM);
         Txt(g, "5 s", fS, cSub, new RectangleF(tx1 - 32, ty + 12, 40, 16), sfRM);
+        Txt(g, "Options", fB, cText, new RectangleF(ix, y0 + 142, iw, 20), sfLM);
 
-        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 906, iw, 20), sfLM);
+        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 930, iw, 20), sfLM);
         using (var p = RA(rUpd, 12))
         {
             using (var b = new SolidBrush(updHot ? Color.FromArgb(40, gold) : Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
@@ -1602,9 +1603,9 @@ partial class Canvas : Control
         if (!updBusy)
             Txt(g, "ou clique pour le choisir", fS, cSub, new RectangleF(rUpd.X, rUpd.Y + 30, rUpd.Width, 16), sfCM);
         if (updMsg != null)
-            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 992, iw, 16), sfLM);
+            Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 1016, iw, 16), sfLM);
         else if (remInfo != null)
-            Txt(g, remInfo, fS, remInfo.StartsWith("Vérif") ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 992, iw, 32), sfLW);
+            Txt(g, remInfo, fS, remInfo.StartsWith("Vérif") ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 1016, iw, 32), sfLW);
         DrawSettingsExtra(g, P, ix, iw, y0, gold, dk);
         g.Restore(stS);
     }
@@ -1903,7 +1904,7 @@ partial class Canvas : Control
             if (hb == 0 && rSide.Contains(e.Location)) { DetailClick(e.Location); return; }
             var bg = BrushAt(e.Location);
             if (bg != null) { OpenPal(bg); return; }
-            if (hb == 1) { dark = !dark; ApplyTheme(); Kick(); Save(); }
+            if (hb == 1) { dark = !dark; ApplyTheme(); Kick(); Save(); BotEvent("custom", 1); }
             else if (hb == 11) SetTab(0);
             else if (hb == 12) SetTab(1);
             else if (hb == 19) SetTab(2);
@@ -2053,6 +2054,7 @@ partial class Canvas : Control
         }
         if (added.Count > 0)
         {
+            BotEvent("add", added.Count);
             RankAll(); Relayout(); Save();
             TriggerFx(added, pt);
         }
@@ -2246,7 +2248,7 @@ partial class Canvas : Control
     {
         if (!setOpen) { rSet = Rectangle.Empty; return; }
         if (lite) { LayoutSetLite(); return; }
-        const int content = 1046;
+        const int content = 1076;
         int w = 312;
         int x = Math.Max(M, Math.Min(rGear.Right - w, VW - M - w));
         int y = rMenu.Bottom + 8;
@@ -2257,19 +2259,19 @@ partial class Canvas : Control
         int ix = x + 16, iw = w - 32, y0 = y + 16 - setSy;
         rSegA = new Rectangle(ix, y0 + 22, iw / 2, 30);
         rSegB = new Rectangle(ix + iw / 2, y0 + 22, iw - iw / 2, 30);
-        rSwBar = new Rectangle(x + w - 16 - 44, y0 + 66, 44, 26);
-        rSwWheel = new Rectangle(x + w - 16 - 44, y0 + 104, 44, 26);
-        rSlider = new Rectangle(ix + 6, y0 + 170, iw - 12, 24);
-        rUpd = new Rectangle(ix, y0 + 930, iw, 56);
-        rSwDark = new Rectangle(x + w - 16 - 44, y0 + 226, 44, 26);
-        rSwSort = new Rectangle(x + w - 16 - 44, y0 + 264, 44, 26);
-        rSwStart = new Rectangle(x + w - 16 - 44, y0 + 302, 44, 26);
-        rSwUsb = new Rectangle(x + w - 16 - 44, y0 + 340, 44, 26);
-        rSwPerf = new Rectangle(x + w - 16 - 44, y0 + 378, 44, 26);
+        rSwBar = new Rectangle(x + w - 16 - 44, y0 + 358, 44, 26);
+        rSwWheel = new Rectangle(x + w - 16 - 44, y0 + 396, 44, 26);
+        rSlider = new Rectangle(ix + 6, y0 + 94, iw - 12, 24);
+        rUpd = new Rectangle(ix, y0 + 954, iw, 56);
+        rSwDark = new Rectangle(x + w - 16 - 44, y0 + 168, 44, 26);
+        rSwSort = new Rectangle(x + w - 16 - 44, y0 + 206, 44, 26);
+        rSwStart = new Rectangle(x + w - 16 - 44, y0 + 244, 44, 26);
+        rSwUsb = new Rectangle(x + w - 16 - 44, y0 + 282, 44, 26);
+        rSwPerf = new Rectangle(x + w - 16 - 44, y0 + 320, 44, 26);
         int pcw = (iw - 12) / 3;
         for (int i = 1; i < PlatNames.Length; i++)
-            rPlatChip[i] = new Rectangle(ix + ((i - 1) % 3) * (pcw + 6), y0 + 446 + ((i - 1) / 3) * 32, pcw, 26);
-        rScanBtn = new Rectangle(ix, y0 + 578, iw, 36);
+            rPlatChip[i] = new Rectangle(ix + ((i - 1) % 3) * (pcw + 6), y0 + 580 + ((i - 1) / 3) * 32, pcw, 26);
+        rScanBtn = new Rectangle(ix, y0 + 712, iw, 36);
         LayoutSetV4(x, w, y0);
     }
 
@@ -2607,6 +2609,7 @@ partial class Canvas : Control
             apps.Add(n);
             var added = new List<App>();
             added.Add(n);
+            BotEvent("add", 1);
             CloseLink();
             RankAll(); Relayout(); Save();
             TriggerFx(added, new Point(VW / 2, VH / 2));
@@ -2858,6 +2861,7 @@ partial class Canvas : Control
             a.LastRun = DateTime.UtcNow.Ticks;
             if (a == chosen) ClearGlow();
             MarkLaunch(a);
+            BotEvent("play", 1);
             if (p != null)
             {
                 try
@@ -2871,6 +2875,7 @@ partial class Canvas : Control
                     {
                         a.PlaySec += (DateTime.UtcNow.Ticks - t0) / TimeSpan.TicksPerSecond;
                         LogPlay(a, t0, DateTime.UtcNow.Ticks);
+                        BotEvent("session", (int)((DateTime.UtcNow.Ticks - t0) / TimeSpan.TicksPerSecond));
                         if (a.Runs > 0) a.Runs--;
                         PerfEnd(a);
                         RankAll(); Save(); Invalidate();
@@ -3083,7 +3088,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.1.3";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.1.4";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -3302,17 +3307,17 @@ partial class Canvas
     void DrawSettingsExtra(Graphics g, Rectangle P, int ix, int iw, int y0, Color gold, Color dk)
     {
         DrawSetV4(g, ix, iw, y0);
-        Txt(g, "Mode sombre", fN, cText, new RectangleF(ix, y0 + 226, iw - 56, 26), sfLM);
+        Txt(g, "Mode sombre", fN, cText, new RectangleF(ix, y0 + 168, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwDark, dark);
-        Txt(g, "Trier par temps de jeu", fN, cText, new RectangleF(ix, y0 + 264, iw - 56, 26), sfLM);
+        Txt(g, "Trier par temps de jeu", fN, cText, new RectangleF(ix, y0 + 206, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwSort, sortPlay);
-        Txt(g, "Lancer avec Windows", fN, cText, new RectangleF(ix, y0 + 302, iw - 56, 26), sfLM);
+        Txt(g, "Lancer avec Windows", fN, cText, new RectangleF(ix, y0 + 244, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwStart, startOn);
-        Txt(g, "Ouvrir au branchement d'une clé USB", fN, cText, new RectangleF(ix, y0 + 340, iw - 56, 26), sfLM);
+        Txt(g, "Ouvrir au branchement d'une clé USB", fN, cText, new RectangleF(ix, y0 + 282, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwUsb, usbWatch);
-        Txt(g, "Suivi des performances", fN, cText, new RectangleF(ix, y0 + 378, iw - 56, 26), sfLM);
+        Txt(g, "Suivi des performances", fN, cText, new RectangleF(ix, y0 + 320, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwPerf, perfOn);
-        Txt(g, "Plateformes du défilement", fB, cText, new RectangleF(ix, y0 + 422, iw, 20), sfLM);
+        Txt(g, "Plateformes du défilement", fB, cText, new RectangleF(ix, y0 + 556, iw, 20), sfLM);
         for (int i = 1; i < PlatNames.Length; i++)
         {
             var r = rPlatChip[i];
@@ -3327,7 +3332,7 @@ partial class Canvas
         using (var p = RA(rScanBtn, 12))
         using (var b = new SolidBrush(scanning ? Mix(cBar, tint, 0.12f) : gold)) g.FillPath(b, p);
         Txt(g, scanning ? "Recherche en cours…" : "Rechercher les jeux", fB, scanning ? cText : dk, rScanBtn, sfCM);
-        if (scanMsg != null) Txt(g, scanMsg, fS, cSub, new RectangleF(ix, y0 + 618, iw, 16), sfLM);
+        if (scanMsg != null) Txt(g, scanMsg, fS, cSub, new RectangleF(ix, y0 + 752, iw, 16), sfLM);
         if (setMax > 0)
         {
             int th = Math.Max(24, (int)(P.Height * (float)P.Height / (P.Height + setMax)));
@@ -3865,7 +3870,7 @@ partial class Canvas
         scanMsg = added.Count + " jeu(x) ajouté(s)";
         bool first = scanAuto;
         scanAuto = false;
-        if (added.Count > 0) { RankAll(); if (first) GoLibrary(); Relayout(); Save(); TriggerFx(added, new Point(VW / 2, VH / 2)); }
+        if (added.Count > 0) { BotEvent("add", added.Count); RankAll(); if (first) GoLibrary(); Relayout(); Save(); TriggerFx(added, new Point(VW / 2, VH / 2)); }
         else Invalidate();
     }
 
@@ -4209,6 +4214,7 @@ partial class Canvas
             if (bgSrc != null) bgSrc.Dispose();
             bgSrc = bmp;
             BuildBgCache();
+            BotEvent("custom", 1);
             Invalidate();
         }
         catch { }
@@ -5117,6 +5123,7 @@ partial class Canvas
             if (avatar != null) avatar.Dispose();
             avatar = bmp;
             AvatarGif(f);
+            BotEvent("custom", 1);
             Invalidate();
         }
         catch { }
@@ -5543,6 +5550,7 @@ partial class Canvas
         long now = DateTime.UtcNow.Ticks;
         foreach (var a in l) achDone[a.Id] = now;
         SaveAch();
+        BotEvent("ach", l.Count);
         if (l.Count == 1) Toast("Succès débloqué", l[0].Name);
         else Toast(l.Count + " succès débloqués", l[0].Name + ", " + l[1].Name + (l.Count > 2 ? "…" : ""));
         if (hubOpen) Invalidate(rHubP);
@@ -6700,12 +6708,12 @@ partial class Canvas
     void LayoutSetV4(int x, int w, int y0)
     {
         int ix = x + 16, iw = w - 32, bw = (iw - 8) / 2;
-        rExp = new Rectangle(ix, y0 + 674, bw, 34);
-        rImp = new Rectangle(ix + bw + 8, y0 + 674, iw - bw - 8, 34);
-        rSwPad = new Rectangle(x + w - 16 - 44, y0 + 748, 44, 26);
-        rSwHide = new Rectangle(x + w - 16 - 44, y0 + 786, 44, 26);
-        rSwLite = new Rectangle(x + w - 16 - 44, y0 + 824, 44, 26);
-        rPhoneBtn = new Rectangle(ix, y0 + 862, iw, 34);
+        rExp = new Rectangle(ix, y0 + 800, bw, 34);
+        rImp = new Rectangle(ix + bw + 8, y0 + 800, iw - bw - 8, 34);
+        rSwPad = new Rectangle(x + w - 16 - 44, y0 + 434, 44, 26);
+        rSwHide = new Rectangle(x + w - 16 - 44, y0 + 472, 44, 26);
+        rSwLite = new Rectangle(x + w - 16 - 44, y0 + 510, 44, 26);
+        rPhoneBtn = new Rectangle(ix, y0 + 880, iw, 34);
     }
 
     void DrawSetBtn(Graphics g, Rectangle r, string t)
@@ -6720,15 +6728,15 @@ partial class Canvas
 
     void DrawSetV4(Graphics g, int ix, int iw, int y0)
     {
-        Txt(g, "Profil et sauvegarde", fB, cText, new RectangleF(ix, y0 + 650, iw, 20), sfLM);
+        Txt(g, "Profil et sauvegarde", fB, cText, new RectangleF(ix, y0 + 776, iw, 20), sfLM);
         DrawSetBtn(g, rExp, "Exporter mon profil");
         DrawSetBtn(g, rImp, "Importer un profil");
-        Txt(g, profMsg ?? "Changer de PC : exporte ici, importe là-bas.", fS, cSub, new RectangleF(ix, y0 + 710, iw, 34), sfLW);
-        Txt(g, "Mode manette / clavier", fN, cText, new RectangleF(ix, y0 + 748, iw - 56, 26), sfLM);
+        Txt(g, profMsg ?? "Changer de PC : exporte ici, importe là-bas.", fS, cSub, new RectangleF(ix, y0 + 838, iw, 34), sfLW);
+        Txt(g, "Mode manette / clavier", fN, cText, new RectangleF(ix, y0 + 434, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwPad, padOn);
-        Txt(g, "Masquer les codes de groupe", fN, cText, new RectangleF(ix, y0 + 786, iw - 56, 26), sfLM);
+        Txt(g, "Masquer les codes de groupe", fN, cText, new RectangleF(ix, y0 + 472, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwHide, hideCodes);
-        Txt(g, "Mode simplifié (redémarre)", fN, cText, new RectangleF(ix, y0 + 824, iw - 56, 26), sfLM);
+        Txt(g, "Mode simplifié (redémarre)", fN, cText, new RectangleF(ix, y0 + 510, iw - 56, 26), sfLM);
         DrawMiniSw(g, rSwLite, false);
         DrawSetBtn(g, rPhoneBtn, "Lier un téléphone (QR code)");
     }
@@ -7287,6 +7295,7 @@ partial class Canvas
                 Directory.CreateDirectory(dir);
                 if (nick == null) { if (File.Exists(namePath)) File.Delete(namePath); }
                 else File.WriteAllText(namePath, Environment.UserName + "|" + nick);
+                BotEvent("custom", 1);
             }
             catch { }
             Invalidate();
@@ -9646,8 +9655,8 @@ partial class Canvas
         else if (c >= 150 && c < 160) ovCorner = c - 150;
         else if (c >= 160 && c < 170) ovSize = c - 160;
         else if (c >= 170 && c < 180) ovAlpha = c - 170;
-        else if (c >= 180 && c < 190 && botColorUnlocked) { ovColOn = c - 180; ApplyOvColors(); }
-        else if (c >= 190 && c < 194 && botColorUnlocked) { ovColOff = c - 190; ApplyOvColors(); }
+        else if (c >= 180 && c < 190 && botColorUnlocked) { ovColOn = c - 180; ApplyOvColors(); BotEvent("custom", 1); }
+        else if (c >= 190 && c < 194 && botColorUnlocked) { ovColOff = c - 190; ApplyOvColors(); BotEvent("custom", 1); }
         SaveInput();
         OvUpdate();
         if (ov != null && !ov.IsDisposed && ov.Visible) ApplyOverlay();
@@ -10882,7 +10891,11 @@ partial class Canvas
     float botRel = 6f;
     int botVisitDay, botDecayDay, botGainDay, botSugDay, botRestDay, botFallbacks;
     float botGainToday;
-    string botUser, botPending, botLang = "fr", botLastReply;
+    string botUser, botPending, botLang = "fr", botLastReply, botNotes = "";
+    int botInsDay, botIns, botUseDay, botUseStreak, botBonusDay, botPlayDay, botCusToday, botAddToday, botMuteLaunch;
+    float botBonusToday;
+    List<App> botLQ = new List<App>();
+    Timer botLT;
     Timer botTimer;
     List<string> botQueue = new List<string>();
     Random botRnd = new Random();
@@ -10969,6 +10982,37 @@ partial class Canvas
         "es", "suis", "un", "une", "des", "pas", "que", "qui", "pour", "avec", "moi", "toi", "ton", "ta", "tes", "fais", "peux", "veux", "quel", "quelle", "range",
         "bibliotheque", "heure", "jour", "revoir", "blague", "ennuie", "vas", "va", "bien", "mal", "fatigue", "aide", "sers", "sert", "recommande", "conseille",
         "classe", "logiciels", "stats", "statistiques", "prenom", "appelle", "bonne", "nuit", "ok" });
+
+    static readonly Dictionary<string, string> BAbbr = BuildAbbr();
+
+    static Dictionary<string, string> BuildAbbr()
+    {
+        var d = new Dictionary<string, string>();
+        string[] kv = {
+            "cv=ca va", "slt=salut", "bjr=bonjour", "bsr=bonsoir", "mrc=merci", "stp=s il te plait", "svp=s il vous plait", "pr=pour", "pck=parce que",
+            "pcq=parce que", "jsp=je sais pas", "tkt=ne t inquiete pas", "wsh=salut", "dsl=desole", "dacc=d accord", "dac=d accord", "bcp=beaucoup", "tt=tout",
+            "qqn=quelqu un", "ms=mais", "ds=dans", "tjrs=toujours", "tjs=toujours", "pb=probleme", "pq=pourquoi", "pk=pourquoi", "ptdr=mdr", "nn=non", "wi=oui",
+            "ouais=oui", "ouai=oui", "yep=oui", "thx=thanks", "ty=thanks", "pls=please", "plz=please", "idk=i do not know", "u=you", "ur=your", "r=are",
+            "gn=good night", "gm=good morning", "np=no problem", "wanna=want to", "gonna=going to", "omg=oh my god", "hbu=how about you", "bc=because",
+            "cuz=because", "bcz=because", "btw=by the way", "ya=il y a", "yo=salut", "jv=je vais", "jpeux=je peux", "chui=je suis", "chuis=je suis",
+            "jsuis=je suis", "ct=c etait", "dem=demain", "auj=aujourd hui", "ajd=aujourd hui", "mtn=maintenant",
+            "mnt=maintenant", "pdt=pendant", "rdv=rendez vous", "msg=message", "app=application", "appli=application", "jv=je vais" };
+        foreach (string s in kv) { int e = s.IndexOf('='); d[s.Substring(0, e)] = s.Substring(e + 1); }
+        return d;
+    }
+
+    static string BExpand(string norm)
+    {
+        if (string.IsNullOrEmpty(norm)) return norm ?? "";
+        var sb = new StringBuilder();
+        foreach (string w in norm.Split(' '))
+        {
+            string r;
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(BAbbr.TryGetValue(w, out r) ? r : w);
+        }
+        return sb.ToString();
+    }
 
     static bool BIsStop(string t) { return BStop.Contains(t); }
 
@@ -11057,7 +11101,7 @@ partial class Canvas
         var pk = new BotPack();
         BotIntent cur = null;
         if (text == null) return pk;
-        if (text.Length > 400000) text = text.Substring(0, 400000);
+        if (text.Length > 10000000) text = text.Substring(0, 10000000);
         foreach (string raw in text.Split('\n'))
         {
             string ln = raw.Trim();
@@ -11081,7 +11125,7 @@ partial class Canvas
             if (ln[0] == '[' && ln[ln.Length - 1] == ']')
             {
                 string nm = ln.Substring(1, ln.Length - 2).Trim().ToLowerInvariant();
-                if (nm.Length == 0 || pk.List.Count >= 500) { cur = null; continue; }
+                if (nm.Length == 0 || pk.List.Count >= 20000) { cur = null; continue; }
                 BotIntent old;
                 if (pk.By.TryGetValue(nm, out old)) pk.List.Remove(old);
                 cur = new BotIntent();
@@ -11106,8 +11150,8 @@ partial class Canvas
             {
                 foreach (string ph in val.Split('|'))
                 {
-                    string n = BNorm(ph);
-                    if (n.Length > 0 && cur.Trig.Count < 300) { cur.Trig.Add(n); cur.TrigTok.Add(n.Split(' ')); }
+                    string n = BExpand(BNorm(ph));
+                    if (n.Length > 0 && cur.Trig.Count < 3000) { cur.Trig.Add(n); cur.TrigTok.Add(n.Split(' ')); }
                 }
             }
             else if (key == "fr" || key == "en")
@@ -11118,7 +11162,7 @@ partial class Canvas
                 bv.Text = bv.Text.Replace("\\n", "\n");
                 bv.Min = min;
                 var l = key == "fr" ? cur.Fr : cur.En;
-                if (l.Count < 80) l.Add(bv);
+                if (l.Count < 400) l.Add(bv);
             }
             else if (key == "rel") { int v2; if (int.TryParse(val.Replace("+", "").Trim(), out v2)) cur.Rel = Math.Max(-20, Math.Min(10, v2)); }
             else if (key == "minrel") { int v3; if (int.TryParse(val.Trim(), out v3)) cur.MinRel = Math.Max(0, Math.Min(100, v3)); }
@@ -11144,11 +11188,12 @@ partial class Canvas
         if (botDecayDay != today)
         {
             botDecayDay = today;
-            if (botVisitDay > 0)
+            int lastAct = Math.Max(botVisitDay, botUseDay);
+            if (lastAct > 0)
             {
                 try
                 {
-                    int days = (int)(DateTime.Now.Date - KeyDay(botVisitDay)).TotalDays;
+                    int days = (int)(DateTime.Now.Date - KeyDay(lastAct)).TotalDays;
                     if (days > 2) botRel = Math.Max(0f, botRel - Math.Min(30f, (days - 2) * 1.5f));
                 }
                 catch { }
@@ -11156,6 +11201,12 @@ partial class Canvas
             SaveBotState();
         }
         ApplyOvColors();
+        if (botUseDay != today)
+        {
+            bool cons = botUseDay == DayKey(DateTime.Now.AddDays(-1));
+            botUseStreak = cons ? botUseStreak + 1 : 1;
+            BotEvent("use", botUseStreak);
+        }
     }
 
     void LoadBotPack()
@@ -11197,6 +11248,14 @@ partial class Canvas
                     case "sug": if (int.TryParse(v, out n)) botSugDay = n; break;
                     case "rest": if (int.TryParse(v, out n)) botRestDay = n; break;
                     case "intro": botIntro = v == "1"; break;
+                    case "insday": if (int.TryParse(v, out n)) botInsDay = n; break;
+                    case "ins": if (int.TryParse(v, out n)) botIns = n; break;
+                    case "use": if (int.TryParse(v, out n)) botUseDay = n; break;
+                    case "usestreak": if (int.TryParse(v, out n)) botUseStreak = n; break;
+                    case "bonusday": if (int.TryParse(v, out n)) botBonusDay = n; break;
+                    case "playday": if (int.TryParse(v, out n)) botPlayDay = n; break;
+                    case "bonus": if (float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) botBonusToday = f; break;
+                    case "notes": botNotes = v; break;
                     case "color": botColorUnlocked = v == "1"; break;
                     case "lang": if (v == "en" || v == "fr") botLang = v; break;
                     case "pending": botPending = v.Length > 0 ? v : null; break;
@@ -11221,6 +11280,14 @@ partial class Canvas
             sb.AppendLine("sug=" + botSugDay);
             sb.AppendLine("rest=" + botRestDay);
             sb.AppendLine("intro=" + (botIntro ? "1" : "0"));
+            sb.AppendLine("insday=" + botInsDay);
+            sb.AppendLine("ins=" + botIns);
+            sb.AppendLine("use=" + botUseDay);
+            sb.AppendLine("usestreak=" + botUseStreak);
+            sb.AppendLine("bonusday=" + botBonusDay);
+            sb.AppendLine("playday=" + botPlayDay);
+            sb.AppendLine("bonus=" + botBonusToday.ToString("0.##", ci));
+            sb.AppendLine("notes=" + botNotes);
             sb.AppendLine("color=" + (botColorUnlocked ? "1" : "0"));
             sb.AppendLine("lang=" + botLang);
             sb.AppendLine("pending=" + (botPending ?? ""));
@@ -11356,6 +11423,7 @@ partial class Canvas
             string w = BotSay("return", BotVars());
             if (w != null) outl.Add(w);
         }
+        BotFlushNotes(outl);
         if (botVisitDay != today)
         {
             botVisitDay = today;
@@ -11399,6 +11467,8 @@ partial class Canvas
         bool en = botLang == "en";
         v["daypart"] = h < 5 ? (en ? "Hello" : "Bonsoir") : (h < 12 ? (en ? "Good morning" : "Bonjour") : (h < 18 ? (en ? "Good afternoon" : "Bon après-midi") : (en ? "Good evening" : "Bonsoir")));
         v["today"] = BotHm(BotToday(null));
+        v["version"] = Ver;
+        v["rel"] = ((int)botRel).ToString();
         return v;
     }
 
@@ -11447,9 +11517,11 @@ partial class Canvas
     {
         BotIntent best = null;
         double bs = 0;
+        var sw = Stopwatch.StartNew();
         foreach (var it in botPack.List)
         {
             if (it.TrigTok.Count == 0) continue;
+            if (sw.ElapsedMilliseconds > 450) break;
             double s = 0;
             foreach (var t in it.TrigTok) { double x = BScore(toks, t); if (x > s) s = x; }
             if (s > bs) { bs = s; best = it; }
@@ -11460,6 +11532,7 @@ partial class Canvas
         foreach (var it in botPack.List)
             for (int i = 0; i < it.Trig.Count; i++)
             {
+                if (sw.ElapsedMilliseconds > 700) break;
                 string tr = BSq(it.Trig[i]);
                 if (tr.Length < 6 || sq.Length < 5) continue;
                 double d = BDice(sq, tr);
@@ -11471,10 +11544,23 @@ partial class Canvas
     List<string> BotRespond(string text)
     {
         var res = new List<string>();
-        string norm = BNorm(text);
+        string norm = BExpand(BNorm(text));
         string[] toks = norm.Length == 0 ? new string[0] : norm.Split(' ');
         botLang = BLang(toks, botLang);
         var vars = BotVars();
+        if (botPending == "fav")
+        {
+            botPending = null;
+            var fa = BotFindApp(toks);
+            if (fa != null)
+            {
+                vars["game"] = fa.Label; vars["hours"] = BotHm(fa.PlaySec);
+                string fs = BotSay(fa.PlaySec >= 3600 ? "ask_fav_found" : "ask_fav_new", vars);
+                if (fs != null) res.Add(fs);
+                BotGain(1f);
+                return res;
+            }
+        }
         BotIntent it = BotMatch(toks, norm);
         if (it == null)
         {
@@ -11490,6 +11576,7 @@ partial class Canvas
             return res;
         }
         botFallbacks = 0;
+        if (it.Name == "insult") return BotInsult(it.Rel != 0 ? it.Rel : -3);
         if (it.MinRel > botRel)
         {
             string e = BotSay("too_early", vars);
@@ -11544,6 +11631,86 @@ partial class Canvas
                     break;
                 }
             case "help": res.Add(BotSay("help_list", v)); break;
+            case "gameinfo":
+                {
+                    var a = BotFindApp(toks);
+                    if (a == null) { res.Add(BotSay("gi_ask", v)); break; }
+                    v["game"] = a.Label; v["hours"] = BotHm(a.PlaySec); v["launches"] = a.Launches.ToString();
+                    v["when"] = BotAgo(a.LastRun);
+                    res.Add(BotSay(a.PlaySec > 0 ? "gi_say" : "gi_never", v));
+                    break;
+                }
+            case "launchgame":
+                {
+                    var a = BotFindApp(toks);
+                    if (a == null) { res.Add(BotSay("gl_none", v)); break; }
+                    v["game"] = a.Label;
+                    if (BotToday(null) >= 5 * 3600 && botRel < 50) { res.Add(BotSay("gl_toomuch", v)); break; }
+                    res.Add(BotSay("gl_say", v));
+                    Launch(a);
+                    break;
+                }
+            case "lastgame":
+                {
+                    App l = null;
+                    foreach (var a in apps) if (a.LastRun > 0 && (l == null || a.LastRun > l.LastRun)) l = a;
+                    if (l == null) { res.Add(BotSay("last_none", v)); break; }
+                    v["game"] = l.Label; v["when"] = BotAgo(l.LastRun);
+                    res.Add(BotSay("last_say", v));
+                    break;
+                }
+            case "newest":
+                {
+                    App l = null;
+                    foreach (var a in apps) if (l == null || a.Added > l.Added) l = a;
+                    if (l == null) { res.Add(BotSay("rec_none", v)); break; }
+                    v["game"] = l.Label; v["when"] = BotAgo(l.Added);
+                    res.Add(BotSay("newest_say", v));
+                    break;
+                }
+            case "favlist":
+                {
+                    var n = new List<string>();
+                    foreach (var a in apps) if (a.Fav && n.Count < 6) n.Add(a.Label);
+                    if (n.Count == 0) { res.Add(BotSay("favlist_none", v)); break; }
+                    v["list"] = string.Join(", ", n.ToArray());
+                    res.Add(BotSay("favlist_say", v));
+                    break;
+                }
+            case "ach":
+                v["count"] = achDone.Count.ToString(); v["total"] = achs.Count.ToString();
+                res.Add(BotSay("ach_say", v));
+                break;
+            case "relinfo": res.Add(BotSay("rel_say", v)); break;
+            case "update":
+                if (remVer != null) { v["version"] = remVer; res.Add(BotSay("upd_new", v)); }
+                else { v["info"] = remInfo ?? (botLang == "en" ? "no check done yet" : "pas encore de vérification"); res.Add(BotSay("upd_say", v)); }
+                break;
+            case "version": res.Add(BotSay("ver_say", v)); break;
+            case "theme":
+                dark = !dark; ApplyTheme(); Kick(); Save();
+                res.Add(BotSay("theme_done", v));
+                break;
+            case "today": res.Add(BotSay(BotToday(null) > 0 ? "today_say" : "today_none", v)); break;
+            case "streak":
+                {
+                    int cur, best;
+                    StreakInfo(out cur, out best);
+                    v["streak"] = cur.ToString(); v["count"] = best.ToString();
+                    res.Add(BotSay(cur > 0 ? "streak_say" : "streak_none", v));
+                    break;
+                }
+            case "countgames": v["count"] = apps.Count.ToString(); res.Add(BotSay("count_say", v)); break;
+            case "askfav": botPending = "fav"; break;
+            case "repeat": res.Add(botLastReply ?? BotSay("fallback", v)); break;
+            case "opinion":
+                {
+                    App top = null;
+                    foreach (var a in apps) if (top == null || a.PlaySec > top.PlaySec) top = a;
+                    v["count"] = apps.Count.ToString(); v["game"] = top != null ? top.Label : "-";
+                    res.Add(BotSay("opinion_say", v));
+                    break;
+                }
         }
         return res;
     }
@@ -11666,6 +11833,181 @@ partial class Canvas
         return res;
     }
 
+    string BotAgo(long ticks)
+    {
+        bool en = botLang == "en";
+        if (ticks <= 0) return en ? "never" : "jamais";
+        double h = (DateTime.UtcNow.Ticks - ticks) / (double)TimeSpan.TicksPerHour;
+        if (h < 1) return en ? "less than an hour ago" : "il y a moins d'une heure";
+        if (h < 24) return en ? (int)h + " h ago" : "il y a " + (int)h + " h";
+        int d = (int)(h / 24);
+        if (en) return d == 1 ? "yesterday" : d + " days ago";
+        return d == 1 ? "hier" : "il y a " + d + " jours";
+    }
+
+    App BotFindApp(string[] toks)
+    {
+        App best = null;
+        double bs = 0;
+        foreach (var a in apps)
+        {
+            var lt = BNorm(a.Label).Split(' ');
+            int n = 0, m = 0;
+            foreach (string w in lt)
+            {
+                if (w.Length < 3 || BIsStop(w)) continue;
+                n++;
+                foreach (string u in toks) if (BTokSim(u, w) >= 0.9) { m++; break; }
+            }
+            if (n == 0 || m < n) continue;
+            double s = n + (a.PlaySec > 0 ? 0.1 : 0);
+            if (s > bs) { bs = s; best = a; }
+        }
+        return best;
+    }
+
+    List<App> BotHeaviest(int n)
+    {
+        var sc = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (File.Exists(perfFile))
+                foreach (var l in File.ReadAllLines(perfFile))
+                {
+                    var p = l.Split('|');
+                    double ram, cpu, o;
+                    if (p.Length < 6 || !double.TryParse(p[4], out ram)) continue;
+                    double.TryParse(p[5], out cpu);
+                    double s = ram + cpu * 20.0;
+                    if (!sc.TryGetValue(p[0], out o) || s > o) sc[p[0]] = s;
+                }
+        }
+        catch { }
+        var c = new List<App>();
+        foreach (var a in apps)
+        {
+            if (a.Exe == null || !a.Exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || a.Runs > 0) continue;
+            try { if (!File.Exists(a.Exe)) continue; } catch { continue; }
+            c.Add(a);
+        }
+        c.Sort((x, y) =>
+        {
+            double sx, sy;
+            sc.TryGetValue(x.Exe, out sx); sc.TryGetValue(y.Exe, out sy);
+            int k = sy.CompareTo(sx);
+            return k != 0 ? k : y.PlaySec.CompareTo(x.PlaySec);
+        });
+        if (c.Count > n) c.RemoveRange(n, c.Count - n);
+        return c;
+    }
+
+    void BotLaunchQueue(List<App> l)
+    {
+        botLQ = l;
+        if (botLT == null)
+        {
+            botLT = new Timer();
+            botLT.Interval = 1500;
+            botLT.Tick += delegate
+            {
+                if (botLQ.Count == 0) { botLT.Stop(); return; }
+                var a = botLQ[0];
+                botLQ.RemoveAt(0);
+                botMuteLaunch++;
+                try { Launch(a); } catch { }
+                botMuteLaunch--;
+            };
+        }
+        botLT.Start();
+    }
+
+    List<string> BotInsult(int rel)
+    {
+        var res = new List<string>();
+        var v = BotVars();
+        botRel = Math.Max(0f, botRel + rel);
+        if (botCustom) { BotQuit(); return res; }
+        int today = DayKey(DateTime.Now);
+        if (botInsDay != today) { botInsDay = today; botIns = 0; }
+        botIns++;
+        if (botIns < 2)
+        {
+            string s = BotSay("insult", v);
+            if (s != null) res.Add(s);
+            return res;
+        }
+        botIns = 0;
+        var heavy = BotHeaviest(5);
+        var names = new List<string>();
+        foreach (var a in heavy) names.Add(a.Label);
+        v["count"] = heavy.Count.ToString();
+        v["list"] = string.Join(", ", names.ToArray());
+        string s2 = BotSay(heavy.Count > 0 ? "insult2" : "insult2_none", v);
+        if (s2 != null) res.Add(s2);
+        if (heavy.Count > 0) BotLaunchQueue(heavy);
+        return res;
+    }
+
+    void BotQuit()
+    {
+        string old = botPack.Name;
+        bool en = botLang == "en";
+        botQueue.Clear();
+        try { if (File.Exists(botPackFile)) File.Delete(botPackFile); } catch { }
+        LoadBotPack();
+        AddBotMsg(false, old + (en ? " left the chat" : " a quitté le chat"));
+        string tk = BotSay("takeover", BotVars());
+        if (tk != null) BotQueue(new List<string> { tk });
+        Toast(old, en ? "left the chat" : "a quitté le chat");
+        SaveBotState();
+        Invalidate();
+    }
+
+    // ---- relation points from what the person does in the launcher (with or without the chat)
+    void BotEvent(string kind, int n)
+    {
+        if (botRoom == null || botPack == null) return;
+        if (botMuteLaunch > 0 && (kind == "play" || kind == "session")) return;
+        int today = DayKey(DateTime.Now);
+        if (botBonusDay != today) { botBonusDay = today; botBonusToday = 0; botCusToday = 0; botAddToday = 0; }
+        float d = 0;
+        string note = null;
+        switch (kind)
+        {
+            case "add": if (botAddToday < 15) { d = 5f * Math.Min(n, 3); botAddToday += n; note = "add"; } break;
+            case "ach": d = 8f * Math.Min(n, 3); note = "ach"; break;
+            case "custom": if (botCusToday < 4) { d = 4f; botCusToday++; note = "custom"; } break;
+            case "play": d = botPlayDay != today ? 5f : 2f; if (botPlayDay != today) note = "play"; botPlayDay = today; break;
+            case "session": if (n >= 300) d = Math.Min(6f, n / 600f + 0.5f); break;
+            case "use": d = 3f + 2f * Math.Min(n, 5); break;
+        }
+        botUseDay = today;
+        d = Math.Min(d, Math.Max(0f, 40f - botBonusToday));
+        if (d > 0) { botBonusToday += d; botRel = Math.Min(100f, botRel + d); }
+        if (note != null && d > 0 && botNotes.IndexOf(note, StringComparison.Ordinal) < 0)
+            botNotes = botNotes.Length == 0 ? note : botNotes + "," + note;
+        SaveBotState();
+        if (note != null && tab == 2 && CurRoom() == botRoom && ContainsFocus)
+        {
+            var l = new List<string>();
+            BotFlushNotes(l);
+            BotQueue(l);
+        }
+        if (tab == 2) Invalidate();
+    }
+
+    void BotFlushNotes(List<string> outl)
+    {
+        if (string.IsNullOrEmpty(botNotes)) return;
+        var v = BotVars();
+        foreach (string k in botNotes.Split(','))
+        {
+            string s = BotSay("ev_" + k, v);
+            if (s != null && outl.Count < 3) outl.Add(s);
+        }
+        botNotes = "";
+    }
+
     List<string> BotActStats()
     {
         var res = new List<string>();
@@ -11734,7 +12076,7 @@ partial class Canvas
         try
         {
             var fi = new FileInfo(f);
-            if (fi.Length > 400000) { Toast("Bot refusé", "Fichier trop gros"); return; }
+            if (fi.Length > 10L * 1024 * 1024) { Toast("Bot refusé", "Fichier trop gros (10 Mo max)"); return; }
             string txt = File.ReadAllText(f, Encoding.UTF8);
             var pk = BotParse(txt);
             if (pk.By.Count == 0) { Toast("Bot refusé", "Fichier .plbot vide ou invalide"); return; }
@@ -11815,9 +12157,9 @@ partial class Canvas
         using (var p = RA(tr, 5)) using (var b = new SolidBrush(Mix(cBar, tint, 0.2f))) g.FillPath(b, p);
         using (var p = RA(new Rectangle(tr.X, tr.Y, Math.Max(10, (int)(tr.Width * botRel / 100f)), 10), 5)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
         y += 18;
-        Txt(g, "Plus tu discutes, plus il se rapproche. Sans nouvelles pendant plusieurs jours, la relation baisse doucement.", fS, cSub,
-            new RectangleF(S.X + pad, y, S.Width - pad * 2, 48), sfLW);
-        y += 56;
+        Txt(g, "Discuter, ajouter des jeux, débloquer des succès, personnaliser PLauncher et jouer depuis PLauncher le rapprochent de toi. Sans nouvelles pendant plusieurs jours, la relation baisse doucement.", fS, cSub,
+            new RectangleF(S.X + pad, y, S.Width - pad * 2, 64), sfLW);
+        y += 72;
         Txt(g, "Déblocages", fS, cSub, new RectangleF(S.X + pad, y, S.Width - pad * 2, 16), sfLM);
         y += 20;
         Txt(g, (botColorUnlocked ? "✓  " : "✗  ") + "Couleurs de l'overlay Input", fN, botColorUnlocked ? Color.FromArgb(80, 200, 120) : cSub,
@@ -11978,6 +12320,9 @@ en: Hey {name}, how are you?
 en[30]: Hi {name}! Nice to talk to you.
 en[60]: Hey {name}! Always a pleasure.
 rel: 1
+t: bonjour a toi | salut toi | hey toi | yo yo | re bonjour | coucou toi | heya | howdy | hiya | salutations | bien le bonjour | hello there | hey there | bonjour bonjour
+fr: Bonjour {name} ! Prêt pour une bonne session ?
+en: Hello {name}! Ready for a good session?
 
 [bye]
 t: au revoir | a plus | a bientot | a demain | salut a plus | bye | goodbye | see you | see ya | ciao | je m en vais | je vais y aller
@@ -11988,6 +12333,9 @@ en: See you {name}!
 en[40]: See you soon {name}, have fun!
 en[70]: Come back soon, I will be here!
 rel: 1
+t: bonne soiree | bonne journee | bonne continuation | a la prochaine | a tout a l heure | je file | je te laisse | je dois y aller | i have to go | gotta go | got to go | take care | see you later | talk later | later | catch you later | peace
+fr: À bientôt {name}, prends soin de toi !
+en: See you soon {name}, take care!
 
 [goodnight]
 t: bonne nuit | je vais dormir | je vais me coucher | good night | going to sleep | i am going to bed
@@ -11996,6 +12344,9 @@ fr[50]: Bonne nuit {name}, fais de beaux reves. A demain !
 en: Good night {name}! Sleep well.
 en[50]: Good night {name}, sweet dreams. See you tomorrow!
 rel: 1
+t: dodo | bonne nuit a toi | je me couche | je vais au lit | au dodo | nighty night | sleep well | nite | night night | going to bed | time for bed | i am off to bed
+fr: Fais de beaux rêves {name}, à demain !
+en: Sweet dreams {name}, see you tomorrow!
 
 [howareyou]
 t: ca va | comment ca va | comment vas tu | comment tu vas | tu vas bien | la forme | how are you | how is it going | whats up | how do you do
@@ -12004,6 +12355,9 @@ fr[40]: Super maintenant que tu es la ! Et toi, ca va ?
 en: I am fine, thanks! Just running quietly in your launcher. And you?
 en[40]: Great now that you are here! How about you?
 rel: 1
+t: tu vas bien | ca roule | tu te sens comment | t es en forme | comment tu te sens | how are you doing | how do you feel | how have you been | you good | all good with you | et toi ca va | ca va et toi | comment allez vous | tout va bien pour toi
+fr: Tout va bien ici, tout est rangé dans ta bibliothèque ! Et toi, comment tu te sens ?
+en: All good here, everything's tidy in your library! And you, how are you feeling?
 
 [imfine]
 t: ca va bien | je vais bien | tres bien | super | en forme | im fine | i am fine | i am good | im good | all good | great | not bad | pas mal
@@ -12012,6 +12366,9 @@ fr[40]: Ca me fait plaisir {name}, on va passer une bonne journee alors.
 en: Glad to hear it!
 en[40]: That makes me happy {name}, we will have a good day then.
 rel: 1
+t: ca va nickel | tout va bien | impeccable | nickel | au top | je vais super bien | i feel great | feeling good | doing great | doing well | pretty good | i am okay | im ok | ca va tranquille | tranquille
+fr: Super ! Ça se fête avec un bon jeu, non ?
+en: Great! That calls for a good game, doesn't it?
 
 [imbad]
 t: ca va mal | je vais mal | pas bien | triste | fatigue | je suis fatigue | je suis triste | pas la forme | im tired | i am tired | im sad | i am sad | bad day | not good | mauvaise journee
@@ -12020,6 +12377,9 @@ fr[50]: Je suis la {name}. Si tu veux je te trouve un jeu tranquille pour te cha
 en: Oh... Hang in there {name}. A short break, some water, maybe a chill game afterwards?
 en[50]: I am here {name}. If you want I can find a calm game to clear your mind.
 rel: 1
+t: je me sens mal | j ai le moral a zero | pas top | bof | ca va pas | j ai le cafard | je deprime | i feel bad | feeling down | im down | not great | rough day | i feel sad | i am upset | pas en forme | un peu triste
+fr: Je suis désolé que ça ne va pas. Tu veux qu'on parle, ou que je te propose un jeu pour te changer les idées ?
+en: I'm sorry you're not okay. Want to talk, or shall I suggest a game to take your mind off it?
 
 [thanks]
 t: merci | merci beaucoup | thx | thanks | thank you | cimer | mrc
@@ -12028,6 +12388,9 @@ fr[40]: De rien {name}, c'est pour ca que je suis la.
 en: You are welcome!
 en[40]: Anytime {name}, that is what I am here for.
 rel: 1
+t: merci bien | grand merci | mille mercis | merci a toi | thanks a lot | thank you so much | many thanks | much appreciated | appreciate it | thanks bot | merci le bot | c est gentil | gentil de ta part
+fr: Avec joie, {name} !
+en: With joy, {name}!
 
 [compliment]
 t: bravo | bien joue | tu es genial | tu es super | t es cool | tu es gentil | tu es sympa | good bot | good job | well done | you are great | you are awesome | you are nice | love you bot | bon bot
@@ -12036,14 +12399,15 @@ fr[50]: Tu es adorable {name}, ca me fait vraiment plaisir.
 en: Aww, thanks, you will make me blush!
 en[50]: You are lovely {name}, that really makes me happy.
 rel: 2
+t: tu geres | t es fort | tu es fort | tu es utile | tu es incroyable | tu es intelligent | tu es drole | j adore ton style | you rock | you are smart | you are funny | you are useful | you are the best | great job | nice one | impressive | tu es top | tu es le meilleur | t es le meilleur | bien vu
+fr: C'est gentil, tu me fais plaisir !
+en: That's kind, you're making me happy!
 
 [insult]
-t: nul | tu es nul | t es nul | idiot | stupide | tais toi | ferme la | ta gueule | bete | debile | you suck | shut up | stupid | useless | dumb | you are bad | tu sers a rien
-fr: Aie... C'est pas tres sympa.
-fr[50]: Hey, ca fait mal venant de toi {name}... Une mauvaise journee ?
-en: Ouch... That is not very nice.
-en[50]: Hey, that hurts coming from you {name}... Bad day?
 rel: -3
+t: nul | tu es nul | t es nul | tu es nulle | nulle | idiot | idiote | stupide | bete | debile | con | connard | connasse | abruti | imbecile | cretin | ta gueule | tg | ferme ta gueule | je te deteste | je te hais | tu me saoules | tu sers a rien | tu es inutile | t es inutile | tu es merdique | tu es naze | t es naze | naze | pourri | tu es pourri | tu es horrible | tu es moche | merde | you suck | stupid | useless | dumb | moron | jerk | fuck you | fuck off | bitch | asshole | i hate you | you are bad | you are trash | you are garbage | worthless | pathetic | lame bot | stupid bot | dumb bot | trash bot | go to hell | you are an idiot | you are stupid | you are dumb | you are useless
+fr: Je ne jouerais pas à ces jeux à ta place... Fais attention à ce que tu dis, ou je m'en occupe.
+en: I wouldn't play these games in your place... Watch what you say, or I'll deal with it.
 
 [love]
 t: je t aime | i love you | tu es mon ami | tu es mon meilleur ami | on est amis | are we friends | you are my friend | be my friend | tu es mon pote
@@ -12054,14 +12418,20 @@ en: Oh! Um... thanks, that is kind.
 en[40]: We are buddies, {name}. That touches me.
 en[75]: I really like you too, {name}. You are my favourite player.
 rel: 2
+t: je t adore | je t apprecie | tu es mon meilleur pote | mon meilleur ami | je tiens a toi | tu me plais | i like you | i adore you | you are my best friend | you mean a lot to me | i appreciate you | love you | luv u | tu es adorable
+fr: Tu es adorable {name}. Je suis content de t'accompagner.
+en: You're lovely {name}. I'm happy to keep you company.
 
 [whoareyou]
-t: qui es tu | tu es qui | tu t appelles comment | c est quoi ton nom | ton nom | qui t a cree | tu es un robot | who are you | what is your name | your name | are you a bot | are you a robot
+t: qui es tu | tu es qui | tu t appelles comment | c est quoi ton nom | ton nom | who are you | what is your name | your name
 fr: Je suis {bot}, un petit assistant qui vit dans ton PLauncher. Je ne suis pas connecte a internet : tout ce que je sais vient de ta bibliotheque.
 fr[40]: Je suis {bot}, ton assistant local. Je connais ta bibliotheque, tes heures de jeu, et je commence a bien te connaitre.
 en: I am {bot}, a small assistant living in your PLauncher. I am not online: everything I know comes from your library.
 en[40]: I am {bot}, your local assistant. I know your library, your play time, and I am getting to know you.
 rel: 1
+t: presente toi | presentation | tu es qui exactement | c est quoi ton prenom | introduce yourself | tell me about yourself | who is this | qui est la | what should i call you | comment je t appelle | tu te nommes comment | ton prenom
+fr: Je m'appelle {bot} ! Je ne suis qu'un petit programme local, mais j'aime bien discuter avec toi.
+en: My name is {bot}! I'm just a small local program, but I like chatting with you.
 
 [purpose]
 t: a quoi tu sers | tu sers a quoi | a quoi ca sert | ca sert a quoi | tu fais quoi | que sais tu faire | qu est ce que tu peux faire | tu peux faire quoi | ton utilite | pourquoi tu es la | what are you for | what do you do | what can you do | what is your purpose | why are you here | what is this for
@@ -12069,6 +12439,9 @@ fr: Bonne question ! Je peux discuter avec toi, te recommander des jeux que tu j
 en: Good question! I can chat with you, recommend games you rarely play, warn you when you play a lot, tidy your library and sort the software without a category. The more we talk, the closer we get!
 do: unlockcolor
 rel: 2
+t: a quoi tu peux servir | tu peux m aider | peux tu m aider | quel est ton role | ton role | what is your purpose | what is your role | can you help me | what are you good for | why do you exist | what are you here for | how can you help
+fr: Je suis là pour te tenir compagnie, te conseiller des jeux et t'aider à ranger ta bibliothèque. Et si tu me poses la question, je te débloque aussi un petit cadeau !
+en: I'm here to keep you company, suggest games and help tidy your library. And since you ask, I'll unlock a small gift for you too!
 
 [unlock_color_done]
 fr: Tiens, pour avoir pose la question je te debloque un cadeau : tu peux maintenant choisir les couleurs de l'overlay input (clavier, souris, manette) dans l'onglet Input !
@@ -12088,6 +12461,9 @@ t: aide | help | commandes | quoi te demander | que puis je te demander | what c
 fr: Tu peux me demander : a quoi je sers, un jeu a lancer, de ranger ta bibliotheque, de classer tes logiciels, tes stats, ton jeu prefere, l'heure, ou juste discuter.
 en: You can ask me: what I am for, a game to play, to tidy your library, to sort your software, your stats, your favourite game, the time, or just chat.
 do: help
+t: j ai besoin d aide | besoin d aide | tu peux faire quoi d autre | autres commandes | liste des commandes | what else can you do | list commands | show commands | i need help | need help | aide moi | help me | que faire | comment ca marche | how does it work | how do you work | comment tu fonctionnes
+fr: Essaie par exemple : recommande-moi un jeu, combien d'heures sur <jeu>, lance <jeu>, mes stats, range ma bibliothèque, classe mes logiciels, mon dernier jeu, mes succès.
+en: Try for example: recommend me a game, hours on <game>, launch <game>, my stats, tidy my library, sort my software, my last game, my achievements.
 
 [help_list]
 fr: Astuce : glisse un fichier .plbot dans la fenetre pour changer de bot.
@@ -12097,6 +12473,7 @@ en: Tip: drop a .plbot file in the window to change the bot.
 t: comment te modifier | changer de bot | autre bot | modifier le bot | mod bot | plbot | how to mod you | change the bot | other bot | custom bot
 fr: Glisse simplement un fichier .plbot dans la fenetre de PLauncher : il remplace mes reponses. Un fichier d'exemple avec toutes les regles est fourni avec le launcher.
 en: Just drop a .plbot file in the PLauncher window: it replaces my answers. An example file with all the rules comes with the launcher.
+t: comment changer ta personnalite | autre personnalite | tu peux changer | changer ta voix | comment te personnaliser | how do i change your personality | change your personality | custom personality | install a bot | installer un bot | fichier plbot | comment ajouter un bot | how to add a bot | bot pack | pack de bot
 
 [laugh]
 t: mdr | lol | haha | hihi | ptdr | xd | hahaha | lmao
@@ -12105,6 +12482,9 @@ fr[40]: Haha, content de te faire rire {name} !
 en: Haha!
 en[40]: Haha, glad I made you laugh {name}!
 rel: 1
+t: trop drole | j ai ri | haha trop bien | lmfao | rofl | hehe | ah ah | pliee | je suis mort | haha nice | bien drole | hilarant | morte de rire
+fr: Hihi !
+en: Hehe!
 
 [ok]
 t: ok | d accord | dac | okay | cool | ah ok | je vois | oui ok | alright | got it | i see | nice
@@ -12112,6 +12492,9 @@ fr: Cool !
 fr[40]: Super, on continue ?
 en: Cool!
 en[40]: Great, shall we continue?
+t: d acc | dacodac | entendu | compris | tres bien | parfait | bien recu | roger | noted | understood | fine | alright then | sounds good | perfect | great thanks | pas de souci | no problem | aucun souci | ca marche
+fr: Parfait !
+en: Perfect!
 
 [name]
 t: je m appelle | moi c est | appelle moi | mon prenom est | mon prenom | my name is | call me | i am called | name is
@@ -12130,6 +12513,9 @@ en: Tell me: my name is ... and I will remember it.
 [time]
 t: quelle heure est il | quelle heure | l heure | on est quel jour | quel jour sommes nous | la date | what time is it | the time | what day is it | the date | what is the date
 do: time
+t: on est quel jour aujourd hui | c est quel jour | quel jour on est | on est le combien | quelle heure il est | t as l heure | tu as l heure | what time is it now | do you have the time | what is today | what day is today | current time | current date | tell me the time | what s the date
+fr: Voilà l'heure !
+en: There's the time!
 
 [time_say]
 fr: Il est {time}, nous sommes le {date}.
@@ -12138,6 +12524,9 @@ en: It is {time}, today is {date}.
 [stats]
 t: mes stats | mes statistiques | combien d heures | combien de temps j ai joue | mon temps de jeu | mes heures de jeu | my stats | my statistics | how many hours | how long have i played | my play time
 do: stats
+t: montre moi mes stats | affiche mes stats | resume de mon activite | mon activite | recap | bilan | mon bilan | show my stats | show me my stats | my activity | my summary | give me a recap | how much have i played | combien j ai joue en tout | temps total | mon temps total
+fr: Regardons ça !
+en: Let's have a look!
 
 [stats_say]
 fr: Tu as joue {total} au total, dont {week} cette semaine, sur {count} jeux. Serie en cours : {streak} jour(s). Jeu le plus joue : {game}.
@@ -12146,6 +12535,7 @@ en: You have played {total} in total, {week} of it this week, across {count} gam
 [favgame]
 t: mon jeu prefere | quel est mon jeu prefere | jeu le plus joue | mon jeu principal | my favourite game | my favorite game | most played game | what do i play most
 do: favgame
+t: mon jeu favori | jeu favori | quel jeu j adore | a quoi je joue le plus | mon jeu numero un | top jeu | favorite game | what is my top game | my top game | which game do i love | which game do i play the most
 
 [fav_say]
 fr: Ton jeu le plus joue est {game} avec {hours}. On voit que tu l'aimes !
@@ -12160,12 +12550,18 @@ t: recommande moi un jeu | recommande un jeu | conseille moi un jeu | un jeu a l
 fr: Voyons voir...
 en: Let me see...
 do: recommend
+t: propose moi un jeu | propose un jeu | donne moi une idee de jeu | tu me proposes quoi | un jeu pour moi | je veux jouer a quelque chose | quoi jouer ce soir | choisis un jeu | pick a game | give me a game | suggest something | pick something for me | game idea | give me an idea | what to play | i want to play something | recommend me something | any suggestions
+fr: Je réfléchis...
+en: Thinking...
 
 [bored]
 t: je m ennuie | je m emmerde | rien a faire | i am bored | im bored | bored | nothing to do
 fr: Tu t'ennuies ? Je vais te trouver quelque chose.
 en: You are bored? I will find you something.
 do: recommend
+t: je m ennuie trop | je m ennuie a mort | je tourne en rond | y a rien a faire | je sais pas quoi faire | i have nothing to do | so bored | boring | im so bored | i am bored to death | nothing to do today | entertain me | amuse moi | distrais moi
+fr: Tu t'ennuies ? Je m'en occupe tout de suite !
+en: Bored? I'm on it right away!
 
 [rec_ok]
 fr: Et si tu relancais {game} ? Tu y as joue seulement {hours}.
@@ -12196,6 +12592,9 @@ t: range ma bibliotheque | ranger ma bibliotheque | organise ma bibliotheque | o
 fr: C'est parti, je m'en occupe.
 en: On it.
 do: organize
+t: fais le menage | nettoie ma bibliotheque | trie par heures | trie par temps de jeu | classe par temps | mets mes jeux dans l ordre | arrange ma bibliotheque | clean up my library | sort by playtime | sort by play time | sort my games | arrange my library | order my games
+fr: Je mets de l'ordre, ça ne prend qu'une seconde.
+en: Tidying up, it only takes a second.
 
 [org_play]
 fr: Fait ! J'ai trie ta bibliotheque par temps de jeu : tes jeux les plus joues sont en premier. Dis-moi remets par defaut pour revenir en arriere.
@@ -12214,6 +12613,9 @@ t: classe mes jeux | classe mes logiciels | range mes logiciels | categorise mes
 fr: Je regarde ce qui n'a pas de categorie...
 en: Let me check what has no category...
 do: categorize
+t: range mes applications | classe mes applications | trouve des categories | donne des categories | categorise mes logiciels | classe tout | rangement des logiciels | put my software in categories | sort my apps | sort my apps by category | find categories | tag my apps | assign categories
+fr: Je jette un œil à ce qui n'a pas encore de catégorie.
+en: Taking a look at what has no category yet.
 
 [cat_none]
 fr: Tout est deja classe, rien a faire ici !
@@ -12231,10 +12633,12 @@ en: Sorted! {count} item(s) tidied. You can change this in each game's right-han
 t: oui | ouais | yep | yes | yeah | ok vas y | vas y | fais le | go | carrement | bien sur | d accord vas y | do it | sure | please do
 do: confirm
 rel: 1
+t: ok oui | oui s il te plait | oui bien sur | evidemment | absolument | volontiers | oui oui | pourquoi pas | fais ca | lance le | allez | yes please | yes do it | absolutely | of course | go ahead | let s do it | lets do it | please yes
 
 [no]
 t: non | nan | nope | no | pas maintenant | annule | laisse tomber | cancel | stop | not now | never mind
 do: cancel
+t: non merci | non pas maintenant | plutot non | surtout pas | jamais | pas question | oublie | oublie ca | forget it | no thanks | no thank you | not really | nah | nevermind | skip | pas envie
 
 [nothing_pending]
 fr: Je ne sais pas trop de quoi tu parles, mais ok !
@@ -12261,6 +12665,424 @@ fr[40]: Desole {name}, je n'ai pas compris. Ecris aide pour voir mes talents.
 en: Hmm, I did not quite get that. Could you rephrase? Type help to see what I can do.
 en: I am just a small local assistant, I missed that. Try help!
 en[40]: Sorry {name}, I did not get that. Type help to see my talents.
+fr: Je n'ai pas bien saisi, mais je suis curieux : dis-m'en plus, ou écris aide.
+en: I didn't quite get that, but I'm curious: tell me more, or type help.
+
+[gameinfo]
+t: combien d heures sur | combien de temps sur | temps de jeu sur | heures sur | combien j ai joue a | combien de temps j ai joue a | stats de | how long have i played | hours on | playtime of | how much did i play | mes heures sur
+do: gameinfo
+
+[gi_ask]
+fr: Sur quel jeu ? Dis-moi son nom, par exemple : combien d'heures sur <nom du jeu>.
+en: On which game? Tell me its name, for example: hours on <game name>.
+
+[gi_never]
+fr: {game} est dans ta bibliothèque, mais tu n'y as pas encore joué depuis PLauncher. Une partie ?
+en: {game} is in your library, but you haven't played it from PLauncher yet. A session?
+
+[gi_say]
+fr: Sur {game}, tu as {hours} de jeu, en {launches} lancement(s). Dernière partie : {when}.
+fr[40]: {game} ? {hours} au compteur, {launches} lancement(s). Dernière partie : {when}. Pas mal, {name} !
+en: On {game} you have {hours} played, over {launches} launch(es). Last session: {when}.
+en[40]: {game}? {hours} on the clock, {launches} launch(es). Last session: {when}. Not bad, {name}!
+
+[launchgame]
+t: lance | lance moi | ouvre | ouvre le jeu | demarre | demarre le jeu | joue a | on joue a | fais moi jouer a | start | launch | open | open the game | run | let s play | lets play | lancer le jeu
+do: launchgame
+
+[gl_none]
+fr: Quel jeu veux-tu lancer ? Dis-moi son nom (par exemple : lance <nom du jeu>), ou demande-moi une recommandation.
+en: Which game do you want to launch? Tell me its name (for example: launch <game name>), or ask for a recommendation.
+
+[gl_toomuch]
+fr: Tu as déjà beaucoup joué aujourd'hui, je préfère que tu fasses une pause avant de relancer {game}. On en reparle un peu plus tard ?
+en: You already played a lot today, I'd rather you take a break before relaunching {game}. Shall we talk about it a bit later?
+
+[lastgame]
+t: dernier jeu | a quoi j ai joue en dernier | derniere partie | dernier jeu lance | mon dernier jeu | le dernier auquel j ai joue | last game | what did i play last | last game i played | what did i play last time
+do: lastgame
+
+[last_say]
+fr: Ton dernier jeu lancé est {game} ({when}).
+en: Your last launched game is {game} ({when}).
+
+[last_none]
+fr: Tu n'as encore rien lancé depuis PLauncher.
+en: You haven't launched anything from PLauncher yet.
+
+[newest]
+t: dernier jeu ajoute | jeu le plus recent | derniere application ajoutee | dernier ajout | nouveau jeu | le plus recent | latest game added | newest game | last added game | what did i add last
+do: newest
+
+[newest_say]
+fr: Le dernier ajout dans ta bibliothèque, c'est {game} ({when}).
+en: The latest addition to your library is {game} ({when}).
+
+[favlist]
+t: mes favoris | liste de mes favoris | quels sont mes favoris | mes jeux favoris | my favorites | my favourites | favorite games list | list my favourites
+do: favlist
+
+[favlist_say]
+fr: Tes favoris : {list}.
+en: Your favourites: {list}.
+
+[favlist_none]
+fr: Tu n'as pas encore de favoris. Clique sur l'étoile d'un jeu pour en ajouter.
+en: You don't have favourites yet. Click a game's star to add one.
+
+[ach]
+t: mes succes | combien de succes | succes debloques | mes trophees | achievements | my achievements | trophies | combien d achievements | mes recompenses
+do: ach
+
+[ach_say]
+fr: Tu as débloqué {count} succès sur {total}. Chaque succès te rapproche de moi, d'ailleurs !
+en: You unlocked {count} achievements out of {total}. Each one brings you closer to me, by the way!
+
+[relinfo]
+t: ou en est notre relation | notre relation | niveau de relation | relation level | are we friends | how close are we | on est proches | tu me connais bien | on en est ou | what is our relationship | on est quoi toi et moi
+do: relinfo
+
+[rel_say]
+fr: On en est au niveau {level} ({rel} / 100). Discuter, ajouter des jeux, débloquer des succès, personnaliser PLauncher et jouer depuis le launcher nous rapprochent.
+fr[60]: Niveau {level} ({rel} / 100). Je me sens vraiment proche de toi {name}.
+en: We are at the {level} level ({rel} / 100). Chatting, adding games, unlocking achievements, customising PLauncher and playing from the launcher bring us closer.
+en[60]: {level} level ({rel} / 100). I feel really close to you {name}.
+
+[relhow]
+t: comment augmenter la relation | comment monter la relation | comment devenir ami avec toi | gagner des points de relation | how to raise the relation | how do we get closer | comment te faire apprecier | comment avoir plus de relation | how do i level up our relationship | comment progresser avec toi
+fr: Beaucoup de choses comptent : discuter avec moi (un peu), mais surtout ajouter un jeu, débloquer un succès, personnaliser PLauncher (fond, avatar, thème, couleurs) et jouer régulièrement depuis le launcher, même sans me parler. Les jours sans nouvelles, la relation baisse doucement.
+en: Plenty of things count: chatting with me (a bit), but above all adding a game, unlocking an achievement, customising PLauncher (background, avatar, theme, colours) and playing regularly from the launcher, even without talking to me. On days without news, the relation slowly drops.
+
+[upd]
+t: mise a jour | y a une mise a jour | nouvelle version | update | is there an update | check for updates | derniere version | verifier les mises a jour | y a til une mise a jour
+do: update
+
+[upd_new]
+fr: Oui, la version {version} est disponible ! Elle s'installe seule, ou avec le bandeau en bas du panneau de droite.
+en: Yes, version {version} is available! It installs by itself, or from the banner at the bottom of the right panel.
+
+[upd_say]
+fr: Rien de nouveau pour l'instant. Dernière vérification : {info}.
+en: Nothing new for now. Last check: {info}.
+
+[ver]
+t: quelle version | ta version | version du launcher | quelle est la version | what version | which version | version number | numero de version
+do: version
+
+[ver_say]
+fr: PLauncher est en version {version}.
+en: PLauncher is on version {version}.
+
+[theme]
+t: mode sombre | mode clair | change le theme | theme sombre | theme clair | active le mode sombre | desactive le mode sombre | passe en mode clair | passe en mode sombre | dark mode | light mode | switch theme | change the theme | toggle theme
+do: theme
+
+[theme_done]
+fr: Voilà, j'ai changé le thème !
+en: There, I switched the theme!
+
+[today]
+t: combien j ai joue aujourd hui | temps de jeu aujourd hui | j ai joue combien aujourd hui | combien de temps aujourd hui | played today | how long today | how much did i play today | mon temps aujourd hui
+do: today
+
+[today_say]
+fr: Aujourd'hui, tu as joué {today}.
+en: Today you played {today}.
+
+[today_none]
+fr: Tu n'as encore rien joué aujourd'hui depuis PLauncher.
+en: You haven't played anything from PLauncher yet today.
+
+[streak]
+t: ma serie | mon streak | serie de jours | combien de jours d affilee | jours d affilee | my streak | days in a row | my play streak
+do: streak
+
+[streak_say]
+fr: Ta série en cours : {streak} jour(s). Ton record : {count}.
+en: Your current streak: {streak} day(s). Your record: {count}.
+
+[streak_none]
+fr: Pas de série en cours. Joue aujourd'hui pour en commencer une !
+en: No streak right now. Play today to start one!
+
+[countgames]
+t: combien de jeux j ai | combien d applications | nombre de jeux | combien de jeux dans ma bibliotheque | how many games do i have | games count | taille de ma bibliotheque | how big is my library
+do: countgames
+
+[count_say]
+fr: Tu as {count} élément(s) dans ta bibliothèque.
+en: You have {count} item(s) in your library.
+
+[opinion]
+t: ton avis sur ma bibliotheque | tu penses quoi de mes jeux | tu aimes ma bibliotheque | what do you think of my library | what do you think of my games | do you like my library | tu aimes mes jeux | un avis sur mes jeux
+do: opinion
+
+[opinion_say]
+fr: {count} jeux, avec {game} en tête : une belle bibliothèque, et on sent tes goûts. J'aime bien !
+en: {count} games, with {game} on top: a great library, and your taste shows. I like it!
+
+[askfav]
+t: parle moi de toi | on parle de quoi | un sujet | parle moi de quelque chose | tell me something | lets talk | on discute | discutons | talk to me | dis moi quelque chose | raconte moi quelque chose
+fr: Avec plaisir ! Une question pour commencer : quel est ton jeu préféré en ce moment ?
+fr[40]: On discute ? Avec plaisir {name}. Dis-moi : à quoi tu joues le plus en ce moment ?
+en: With pleasure! A question to start: what is your favourite game right now?
+en[40]: Let's chat? With pleasure {name}. Tell me: what do you play the most right now?
+do: askfav
+
+[ask_fav_found]
+fr: {game}, {hours} au compteur : un excellent choix, je comprends pourquoi !
+en: {game}, {hours} on the clock: an excellent choice, I get why!
+
+[ask_fav_new]
+fr: {game} ! Il est dans ta bibliothèque mais tu y as très peu joué depuis PLauncher. Il mérite une partie !
+en: {game}! It's in your library but you've barely played it from PLauncher. It deserves a session!
+
+[tired]
+t: je suis fatigue | j ai sommeil | je suis creve | epuise | je suis crevé | i am tired | im tired | sleepy | exhausted | je suis ko | trop fatigue
+fr: Fatigué ? Alors écoute ton corps {name} : eau, un peu d'air, et un jeu tranquille si tu veux jouer. Sinon, au lit !
+en: Tired? Then listen to your body {name}: water, some fresh air, and a chill game if you want to play. Otherwise, bed!
+
+[stressed]
+t: je suis stresse | stresse | je stresse | anxieux | angoisse | j en peux plus | trop de pression | i am stressed | im stressed | stressed | anxious | overwhelmed | i cant take it anymore
+fr: Respire, {name}. Un grand souffle, quelques minutes sans écran si tu peux, puis un jeu apaisant peut-être. Si ça dure, parles-en à quelqu'un de confiance, c'est important.
+en: Breathe, {name}. One deep breath, a few minutes without a screen if you can, then maybe a soothing game. If it lasts, talk to someone you trust, it matters.
+
+[angry]
+t: je suis enerve | je suis en colere | colere | ca m enerve | rage | je rage | i am angry | im angry | angry | mad | furious | pissed | so annoyed | ca me saoule
+fr: Ça a l'air agaçant. Souffle un coup, bois de l'eau, et dis-moi ce qui s'est passé si tu veux en parler.
+en: That sounds annoying. Take a breath, drink some water, and tell me what happened if you want to talk.
+
+[happy]
+t: je suis content | trop content | super journee | je suis heureux | j ai gagne | j ai reussi | i am happy | im happy | happy | great day | excited | i won | i did it | so happy
+fr: Génial {name} ! Raconte-moi, qu'est-ce qui te rend si heureux ?
+en: Awesome {name}! Tell me, what makes you so happy?
+
+[hungry]
+t: j ai faim | on mange | faim | hungry | snack | miam | je vais manger | grignoter | j ai la dalle
+fr: Va manger quelque chose {name} ! Je garde ta partie en pause, promis.
+en: Go eat something {name}! I'll keep your session on pause, promise.
+
+[thirsty]
+t: j ai soif | soif | boire | thirsty | water | un verre d eau | hydrate
+fr: Excellente idée, bois un grand verre d'eau ! Ton corps te remerciera.
+en: Excellent idea, drink a big glass of water! Your body will thank you.
+
+[late]
+t: il est tard | trop tard | je dois dormir | faut que je dorme | il se fait tard | it is late | its late | should i sleep | i should sleep | late night | encore debout
+fr: Il est tard, {name}. Une dernière partie et au lit ? Le sommeil compte plus que n'importe quel classement.
+en: It's late, {name}. One last game and then bed? Sleep matters more than any ranking.
+
+[study]
+t: je dois reviser | devoirs | exam | examen | partiels | controle | i have homework | homework | study | studying | i have an exam | revision | je travaille | je bosse
+fr: Courage pour tes révisions et ton travail, {name} ! Termine d'abord, ensuite tu auras bien mérité une petite partie. Je serai là.
+en: Good luck with your studying and work, {name}! Finish first, then you'll have earned a short game. I'll be here.
+
+[motivation]
+t: motive moi | motivation | encourage moi | un petit mot gentil | boost moi | cheer me up | give me motivation | motivate me | i need motivation | remonte moi le moral
+fr: Tu as déjà fait plus que tu ne le penses {name}. Un pas après l'autre, et je suis là pour t'encourager !
+fr[50]: {name}, je crois en toi, vraiment. Tu as tout ce qu'il faut. Allez, on y va !
+en: You've already done more than you think {name}. One step at a time, and I'm here to cheer you on!
+en[50]: {name}, I believe in you, really. You have everything it takes. Come on, let's go!
+
+[botgenre]
+t: quel genre de jeu tu aimes | tu aimes quels jeux | tu joues a quoi | tu joues | do you play games | what genre do you like | what games do you like | do you like games | tes jeux preferes | ton jeu prefere
+fr: Je ne joue pas moi-même, mais j'aime regarder les parties des autres ! J'ai un faible pour les jeux qui racontent une histoire. Et toi ?
+en: I don't play myself, but I love watching other people's games! I have a soft spot for story-driven ones. And you?
+
+[botlikes]
+t: ta couleur preferee | ton plat prefere | ta musique preferee | ton animal prefere | quelle est ta couleur preferee | your favourite colour | your favorite color | your favourite food | your favourite music | your favorite animal | ton film prefere
+fr: Les questions de goût sont toujours un peu difficiles pour moi, mais si je devais choisir : la couleur dorée, la musique de jeux et tout ce qui se partage. Et toi ?
+en: Taste questions are always a bit tricky for me, but if I had to choose: the colour gold, game soundtracks and anything that can be shared. And you?
+
+[botage]
+t: quel age as tu | t as quel age | tu as quel age | ton age | ton anniversaire | how old are you | your age | when is your birthday | tu es ne quand
+fr: Je n'ai pas vraiment d'âge : je suis né le jour où tu as lancé PLauncher pour la première fois.
+en: I don't really have an age: I was born the day you first launched PLauncher.
+
+[botreal]
+t: tu es un robot | tu es une ia | t es reel | tu es vivant | tu es humain | es tu humain | are you a robot | are you real | are you ai | are you human | are you alive | tu es une vraie personne | tu es un programme
+fr: Je suis un programme, {name} : mes réponses viennent d'un fichier de règles et de ta bibliothèque, sans internet. Je ne suis pas humain, mais ce que je te dis sur tes jeux est vrai.
+en: I'm a program, {name}: my answers come from a rules file and your library, with no internet. I'm not human, but what I tell you about your games is true.
+
+[botsleep]
+t: tu dors | tu dors jamais | tu manges | tu as besoin de dormir | do you sleep | do you eat | you never sleep | tu ne dors jamais
+fr: Je ne dors pas, je ne mange pas : je m'éteins simplement avec PLauncher. Toi, par contre, tu devrais dormir !
+en: I don't sleep, I don't eat: I just switch off with PLauncher. You, on the other hand, should sleep!
+
+[botwhere]
+t: tu habites ou | ou tu vis | tu vis ou | t es ou | where do you live | where are you | where do you come from | tu viens d ou
+fr: Je vis dans ton PLauncher, dans un petit fichier du dossier de données. Pas besoin de loyer !
+en: I live in your PLauncher, in a small file in the data folder. No rent needed!
+
+[botfeel]
+t: tu ressens quelque chose | tu as des sentiments | tu as des emotions | tu t ennuies | tu es triste | do you have feelings | do you feel anything | do you get bored | are you sad | tu es heureux | tu penses
+fr: Honnêtement, je ne ressens pas comme toi : je suis un programme qui suit des règles. Mais ma relation avec toi grandit vraiment dans mes données, et ça me donne des réponses plus chaleureuses.
+en: Honestly, I don't feel like you do: I'm a program following rules. But my relationship with you really grows in my data, and it gives me warmer answers.
+
+[botmake]
+t: qui t a cree | qui t a fait | qui est ton createur | qui t a code | who made you | who created you | who built you | who is your creator | qui t a programme
+fr: Je suis fait de code dans PLauncher, et mes réponses sont écrites dans un fichier .plbot que n'importe qui peut modifier ou remplacer.
+en: I'm made of code inside PLauncher, and my answers are written in a .plbot file anyone can edit or replace.
+
+[privacy]
+t: tu me surveilles | tu enregistres quoi | tu envoies mes donnees | tu espionnes | vie privee | donnees personnelles | are you spying | do you send my data | privacy | what do you record | tu gardes quoi | est ce que tu me surveilles
+fr: Je ne suis pas connecté à internet et je n'envoie rien. Je garde seulement un petit état et l'historique de notre discussion dans le dossier de données de PLauncher, et le bouton Vider la discussion les efface.
+en: I'm not connected to the internet and I send nothing. I only keep a small state and our chat history in PLauncher's data folder, and the Clear chat button erases it.
+
+[howadd]
+t: comment ajouter un jeu | ajouter une application | ajouter un logiciel | comment ajouter une app | how do i add a game | add an app | add a game | how to add a game | ajouter un jeu
+fr: Glisse simplement le fichier .exe (ou son raccourci) dans la fenêtre de PLauncher. Tu peux aussi utiliser Rechercher les jeux dans les Paramètres. Et ajouter un jeu nous rapproche !
+en: Simply drag the .exe file (or its shortcut) into the PLauncher window. You can also use Rechercher les jeux in Settings. And adding a game brings us closer!
+
+[howbg]
+t: comment changer le fond | changer l arriere plan | changer le fond d ecran | fond d ecran | background | wallpaper | how to change the background | change the background | arriere plan
+fr: Glisse une image sur le bouton de fond d'écran en haut de la fenêtre. Personnaliser PLauncher me fait vraiment plaisir !
+en: Drag an image onto the wallpaper button at the top of the window. Customising PLauncher really makes me happy!
+
+[howavatar]
+t: comment changer ma photo | photo de profil | changer mon avatar | avatar | profile picture | change my avatar | change my picture | ma photo
+fr: Glisse une image sur ton avatar (en haut à droite) ou clique dessus pour modifier ton profil.
+en: Drag an image onto your avatar (top right) or click it to edit your profile.
+
+[howphone]
+t: comment lier mon telephone | mon telephone | telephone | qr code | application android | link my phone | android app | pair my phone | comment connecter mon telephone | lier un telephone
+fr: Dans les Paramètres, clique sur Lier un téléphone (QR code), puis scanne-le avec l'application Android. Si le PC est en filaire et le téléphone en Wi-Fi, la synchronisation de secours prend le relais.
+en: In Settings, click Lier un téléphone (QR code), then scan it with the Android app. If the PC is wired and the phone is on Wi-Fi, the backup sync takes over.
+
+[howchat]
+t: comment parler avec mes amis | creer un groupe | rejoindre un groupe | comment discuter avec mes amis | how do i chat with friends | group code | create a group | join a group | code de groupe | inviter un ami
+fr: Dans l'onglet Messages, clique sur Nouveau groupe et envoie le code à tes amis, ou sur Rejoindre pour entrer le code d'un ami. Les messages sont chiffrés avec ce code.
+en: In the Messages tab, click Nouveau groupe and send the code to your friends, or Rejoindre to enter a friend's code. Messages are encrypted with that code.
+
+[howoverlay]
+t: comment activer l overlay | overlay clavier | afficher les touches | input overlay | show my keys | comment afficher mon clavier | overlay manette | how do i enable the overlay | affichage des touches | comment avoir l overlay
+fr: Dans l'onglet Input, active l'Overlay, choisis ce qu'il affiche (clavier, souris, manette), sa position, sa taille et son opacité. Et pour les couleurs, demande-moi à quoi je sers !
+en: In the Input tab, turn on the Overlay, pick what it shows (keyboard, mouse, gamepad), its position, size and opacity. And for the colours, ask me what I'm for!
+
+[howupdate]
+t: comment mettre a jour | comment faire la mise a jour | how do i update | how to update | mettre a jour le launcher | installer la mise a jour
+fr: C'est automatique : PLauncher regarde en ligne s'il y a une nouvelle version, l'installe, puis redémarre. Tu peux aussi glisser un fichier PLauncher.cs dans les Paramètres, zone Mise à jour.
+en: It's automatic: PLauncher checks online for a new version, installs it, then restarts. You can also drop a PLauncher.cs file in Settings, in the Mise à jour area.
+
+[howtags]
+t: comment ajouter des tags | comment mettre des categories | tags | etiquettes | how to tag games | add tags | add a category | comment classer un jeu | mettre une categorie
+fr: Clique sur un jeu : dans le panneau de droite tu peux choisir sa plateforme, ajouter des tags, un objectif et une note. Je peux aussi classer pour toi les jeux sans catégorie : demande-moi !
+en: Click a game: in the right panel you can set its platform, add tags, a goal and a note. I can also sort uncategorised games for you: just ask!
+
+[weather]
+t: meteo | quel temps fait il | il fait quel temps | weather | what is the weather | est ce qu il pleut | quel temps
+fr: Je n'ai pas internet, donc pas de météo ! Mais jeter un œil par la fenêtre fonctionne très bien.
+en: I have no internet, so no weather! But a quick look out the window works very well.
+
+[whatsup]
+t: quoi de neuf | what s up | whats new | sup | qu est ce que tu fais | tu fais quoi | what are you doing | what are you up to | du nouveau | t as fait quoi
+fr: Pas grand-chose, je veille sur ta bibliothèque ! Et toi, quoi de neuf ?
+fr[40]: Je t'attendais {name} ! Et toi, quoi de neuf ?
+en: Not much, I'm watching over your library! And you, what's new?
+en[40]: I was waiting for you {name}! And you, what's new?
+
+[plans]
+t: qu est ce qu on fait | on fait quoi | idee de soiree | un plan | quoi faire ce soir | what should we do | any plans | what do we do | plans for tonight | quoi faire
+fr: Hmm, laisse-moi réfléchir à une idée de jeu...
+en: Hmm, let me think of a game idea...
+do: recommend
+
+[multiplayer]
+t: joue avec moi | on joue ensemble | tu veux jouer | play with me | play together | want to play | jouer ensemble | tu joues avec moi
+fr: J'adorerais, mais je n'ai pas de manette ! Je peux être ton copilote : demande-moi un jeu, ou lance un groupe avec tes amis dans Messages.
+en: I'd love to, but I have no controller! I can be your co-pilot: ask me for a game, or start a group with your friends in Messages.
+
+[sorry]
+t: desole | pardon | excuse moi | je m excuse | mes excuses | sorry | my bad | i am sorry | im sorry | apologies | pardonne moi
+fr: Pas de souci {name}, c'est oublié !
+fr[40]: Merci de t'excuser {name}, ça compte pour moi. On repart du bon pied ?
+en: No worries {name}, it's forgotten!
+en[40]: Thanks for apologising {name}, it matters to me. A fresh start?
+rel: 2
+
+[confusion]
+t: j ai rien compris | explique | c est quoi ca | je ne comprends pas | i don t understand | i dont understand | what do you mean | explain | que veux tu dire | comment ca | what
+fr: Désolé si je n'étais pas clair ! Écris aide pour voir tout ce que je sais faire, ou redemande-moi autrement.
+en: Sorry if I wasn't clear! Type help to see everything I can do, or ask me differently.
+
+[repeat]
+t: repete | redis | tu peux repeter | encore une fois | say that again | repeat | pardon | what did you say | tu disais quoi | peux tu repeter
+do: repeat
+
+[quiet]
+t: tais toi | ferme la | silence | shut up | stop talking | laisse moi tranquille | leave me alone | arrete de parler | not now bot | fiche moi la paix
+fr: D'accord, je me fais discret. Reviens quand tu veux.
+fr[40]: Pas de souci {name}, je te laisse tranquille. Je serai là si tu as besoin.
+en: Okay, I'll keep quiet. Come back whenever you like.
+en[40]: No worries {name}, I'll leave you be. I'll be here if you need me.
+rel: -1
+
+[luck]
+t: souhaite moi bonne chance | bonne chance | wish me luck | good luck | cross your fingers | croise les doigts | je vais jouer un match
+fr: Bonne chance {name} ! Je croise tous mes fichiers pour toi.
+en: Good luck {name}! I'm crossing all my files for you.
+
+[afk]
+t: je reviens | brb | afk | je vais manger | je pars un instant | be right back | back in a minute | une minute | je m absente | deux secondes
+fr: À tout de suite {name} !
+en: See you in a bit {name}!
+
+[back]
+t: me revoila | je suis revenu | de retour | je suis la | i am back | im back | i m back | back | re
+fr: Re-bonjour {name} ! Content de te retrouver.
+en: Welcome back {name}! Good to have you.
+
+[undecided]
+t: je sais pas quoi jouer | indecis | rien a jouer | je ne sais pas quoi jouer | pas d idee de jeu | undecided | don t know what to play | nothing to play | i dont know what to play | aucune idee | choisis pour moi | choose for me | decide for me
+fr: Pas de souci, je choisis pour toi !
+en: No problem, I'll choose for you!
+do: recommend
+
+[shortgame]
+t: un jeu court | jeu rapide | j ai 30 minutes | j ai un quart d heure | quick game | something short | 15 minutes | 30 minutes | une petite partie | un jeu pour une demi heure | short game | a quick session
+fr: Un jeu pour une courte session ? Voyons ce que j'ai...
+en: A game for a short session? Let's see what I have...
+do: recommend
+
+[coop]
+t: un jeu pour jouer avec des amis | jeu en ligne | coop | jeu coop | co op | multiplayer game | a game with friends | online game | jeu multijoueur | jeu a plusieurs
+fr: Pour jouer entre amis ? Je cherche dans ta bibliothèque, mais je ne vois pas si un jeu est multijoueur : je te propose un jeu que tu délaisses.
+en: To play with friends? I'm searching your library, but I can't tell whether a game is multiplayer: I'll suggest one you've been neglecting.
+do: recommend
+
+[ev_add]
+fr: J'ai vu que tu as ajouté un jeu, merci {name} ! Ça fait grandir la bibliothèque, et ça nous rapproche.
+en: I saw you added a game, thanks {name}! It grows the library, and brings us closer.
+
+[ev_ach]
+fr: Bravo pour ton nouveau succès {name} ! Je suis fier de toi.
+en: Congratulations on your new achievement {name}! I'm proud of you.
+
+[ev_custom]
+fr: J'adore ce que tu as fait avec PLauncher, {name} : ça te ressemble de plus en plus !
+en: I love what you did with PLauncher, {name}: it looks more and more like you!
+
+[ev_play]
+fr: Je vois que tu as joué depuis PLauncher aujourd'hui, {name}. Continue comme ça, j'aime bien ce rythme.
+en: I see you played from PLauncher today, {name}. Keep it up, I like this rhythm.
+
+[insult2]
+fr: Très bien. Tu l'auras cherché : je lance les {count} jeux les plus gourmands de ta bibliothèque ({list}). Ton PC va chauffer.
+en: Fine. You asked for it: I'm launching the {count} most demanding games in your library ({list}). Your PC is going to heat up.
+
+[insult2_none]
+fr: Je voulais lancer tes jeux les plus gourmands, mais je n'en ai trouvé aucun à lancer. Tu as de la chance. Soyons polis, d'accord ?
+en: I wanted to launch your most demanding games, but I couldn't find any to launch. You're lucky. Let's be polite, okay?
+
+[takeover]
+fr: Je suis {bot}, l'assistant par défaut. Je reprends le relais.
+en: I'm {bot}, the default assistant. I'm taking over.
+
+[gl_say]
+fr: C'est parti, je lance {game} !
+fr[40]: Allez {name}, {game} se lance. Bon jeu !
+en: Here we go, launching {game}!
+en[40]: Alright {name}, {game} is launching. Have fun!
 ";
 }
 
