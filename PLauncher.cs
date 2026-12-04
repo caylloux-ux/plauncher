@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.2.6.0")]
-[assembly: AssemblyFileVersion("0.2.6.0")]
+[assembly: AssemblyVersion("0.2.7.0")]
+[assembly: AssemblyFileVersion("0.2.7.0")]
 
 class App
 {
@@ -2432,7 +2432,7 @@ partial class Canvas : Control
         string ico = FindIco();
         string outExe = Path.Combine(Path.GetTempPath(), "PLauncher_" + Guid.NewGuid().ToString("N") + ".exe");
         string devSrc = null;
-        try { string dd = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "PLauncherDev.cs"); if (File.Exists(dd)) devSrc = dd; } catch { }
+        devSrc = DevSrcFind();
         string args = "/nologo /codepage:65001 /target:winexe /optimize+ " +
                       (ico != null ? "/win32icon:\"" + ico + "\" " : "") +
                       "/out:\"" + outExe + "\" /r:System.Windows.Forms.dll /r:System.Drawing.dll \"" + src + "\"" + (devSrc != null ? " \"" + devSrc + "\"" : "");
@@ -2470,6 +2470,20 @@ partial class Canvas : Control
             updBusy = false;
             SetUpd("Impossible de lancer le compilateur.", true);
         }
+    }
+
+    // fichier privé de la version développeur : à côté de l'exe, sinon dernier emplacement connu
+    string DevSrcFind()
+    {
+        try
+        {
+            string dd = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "PLauncherDev.cs");
+            string mem = Path.Combine(dir, "devsrc.txt");
+            if (File.Exists(dd)) { try { File.WriteAllText(mem, dd); } catch { } return dd; }
+            if (File.Exists(mem)) { string m = File.ReadAllText(mem).Trim(); if (File.Exists(m)) return m; }
+        }
+        catch { }
+        return null;
     }
 
     void FinishUpdate(int code, string outExe, string output)
@@ -3196,7 +3210,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.2.6";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.2.7";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -13867,6 +13881,7 @@ partial class Canvas
         olTimer.Tick += delegate { OlTick(); };
         olTimer.Start();
         if (OlLogged) OlRefreshMe();
+        DevSrcFind();
         DevInit();
     }
 
@@ -14093,7 +14108,7 @@ partial class Canvas
     void OlOpened()
     {
         if (OlOn && !OlLogged) olSub = 3;                 // sans compte : seule la connexion est accessible
-        if (OlOn && OlLogged) OlPushStats(null);
+        if (OlOn && OlLogged) { OlPushStats(null); if (olMe == null) OlRefreshMe(); }
         if (olSub != 0) { TbMode(0, ""); OlEnterSub(); }
     }
 
@@ -15715,6 +15730,7 @@ partial class Canvas
         var hero = new Rectangle(x, y, w, 176);
         int ty = y;
         OlCard(g, hero);
+        Color hc = cText, hs = cSub;
         {
             var bnr = new Rectangle(x + 1, y + 1, w - 2, hero.Height - 2);
             Image bi = olProfJ != null && Js.B(olProfJ, "has_banner") ? OlBannerOf(u) : null;
@@ -15728,23 +15744,40 @@ partial class Canvas
                 g.DrawImage(bi, bnr.X + (bnr.Width - bw) / 2f, bnr.Y + (bnr.Height - bh) / 2f, bw, bh);
             }
             else using (var lb = new LinearGradientBrush(bnr, Color.FromArgb(26, 40, 100), Color.FromArgb(70, 52, 22), 0f)) g.FillRectangle(lb, bnr);
+            if (bi != null && BannerLum(bi) > 150) { hc = Color.FromArgb(16, 18, 26); hs = Color.FromArgb(52, 56, 70); }   // bannière claire : texte foncé automatiquement
+            string tcs = olProfJ != null ? Js.S(olProfJ, "text_color") : null;
+            if (!string.IsNullOrEmpty(tcs) && tcs.Length == 7 && tcs[0] == '#')
+                try { hc = ColorTranslator.FromHtml(tcs); hs = Color.FromArgb(215, hc); } catch { }
             // fondu : la bannière s'efface vers le gris du menu en bas de la carte
             var fz = new Rectangle(bnr.X, bnr.Y + bnr.Height / 3, bnr.Width, bnr.Height - bnr.Height / 3 + 1);
             using (var fb = new LinearGradientBrush(fz, Color.FromArgb(0, cBar), Color.FromArgb(255, cBar), 90f)) g.FillRectangle(fb, fz);
             g.Restore(stb);
             if (string.Equals(u, OlPseudo, StringComparison.OrdinalIgnoreCase)) OlBtn(g, new Rectangle(x + w - 190, hero.Bottom - 38, 176, 28), "Changer la bannière", delegate { OlPickBanner(); }, false);
+            if (string.Equals(u, OlPseudo, StringComparison.OrdinalIgnoreCase))
+            {
+                string[] sw = { "", "#FFFFFF", "#10121A", "#DEB648", "#78AAEB", "#E25A5A", "#5AC878" };
+                for (int si = 0; si < sw.Length; si++)
+                {
+                    var sr0 = new Rectangle(x + w - 190 + si * 26, hero.Bottom - 70, 22, 22);
+                    string sv = sw[si];
+                    using (var sb0 = new SolidBrush(sv.Length == 0 ? Color.FromArgb(120, 120, 130) : ColorTranslator.FromHtml(sv))) g.FillEllipse(sb0, sr0);
+                    using (var sp0 = new Pen(Color.FromArgb(160, 255, 255, 255), 1f)) g.DrawEllipse(sp0, sr0);
+                    if (sv.Length == 0) Txt(g, "A", fS, Color.White, sr0, sfCM);
+                    OlAdd(sr0, delegate { OlSetTextColor(sv); });
+                }
+            }
         }
         OlDrawAv(g, new Rectangle(x + 22, ty + 22, 100, 100), u);
-        Txt(g, u, fT, cText, new RectangleF(x + 140, ty + 18, w - 190, 32), sfLM);
+        Txt(g, u, fT, hc, new RectangleF(x + 140, ty + 18, w - 190, 32), sfLM);
         if (P == null)
         {
-            Txt(g, "Chargement du profil…", fS, cSub, new RectangleF(x + 140, ty + 60, w - 160, 22), sfLM);
+            Txt(g, "Chargement du profil…", fS, hs, new RectangleF(x + 140, ty + 60, w - 160, 22), sfLM);
             olMax = 0;
             return;
         }
         OlBadge(g, Js.S(P, "badge"), x + 140 + Math.Min((int)g.MeasureString(u, fT).Width, w - 330) + 10, ty + 26);
         string bio = Js.S(P, "bio") ?? "";
-        Txt(g, bio.Length > 0 ? bio : (self ? "Ajoute une description dans l'onglet Compte." : ""), fS, bio.Length > 0 ? cText : cSub, new RectangleF(x + 140, ty + 54, w - 160, 36), sfLW);
+        Txt(g, bio.Length > 0 ? bio : (self ? "Ajoute une description dans l'onglet Compte." : ""), fS, bio.Length > 0 ? hc : hs, new RectangleF(x + 140, ty + 54, w - 160, 36), sfLW);
         bool canSee = Js.B(P, "can_see_posts");
         string[] lab = { "publications", "abonnés", "abonnements" };
         long[] val = { Js.N(P, "posts"), Js.N(P, "followers"), Js.N(P, "following") };
@@ -15754,8 +15787,8 @@ partial class Canvas
             var sr = new Rectangle(x + 140 + i * 118, ty + 96, 112, 44);
             bool act = kinds[i] != null && olProfKind == kinds[i];
             if (act) using (var pp = RA(sr, 8)) using (var bb = new SolidBrush(Color.FromArgb(36, Gold))) g.FillPath(bb, pp);
-            Txt(g, val[i].ToString(), fT, act ? Gold : cText, new RectangleF(sr.X + 4, sr.Y, sr.Width - 8, 24), sfLM);
-            Txt(g, lab[i], fS, cSub, new RectangleF(sr.X + 4, sr.Y + 24, sr.Width - 8, 18), sfLM);
+            Txt(g, val[i].ToString(), fT, act ? Gold : hc, new RectangleF(sr.X + 4, sr.Y, sr.Width - 8, 24), sfLM);
+            Txt(g, lab[i], fS, hs, new RectangleF(sr.X + 4, sr.Y + 24, sr.Width - 8, 18), sfLM);
             if (kinds[i] != null && canSee) { string kk = kinds[i]; OlAdd(sr, delegate { OlProfShowList(kk); }); }
         }
         // boutons
@@ -15844,6 +15877,29 @@ partial class Canvas
 
     Dictionary<string, Image> olBn = new Dictionary<string, Image>();
 
+    Dictionary<Image, float> olBnLum = new Dictionary<Image, float>();
+    float BannerLum(Image im)
+    {
+        float v;
+        if (olBnLum.TryGetValue(im, out v)) return v;
+        double s = 0; int n = 0;
+        try
+        {
+            var bm = im as Bitmap;
+            if (bm != null)
+                for (int j = 0; j < 8; j++)
+                    for (int i = 0; i < 20; i++)
+                    {
+                        Color px = bm.GetPixel(Math.Min(bm.Width - 1, (int)(bm.Width * 0.7 * (i + 0.5) / 20)), Math.Min(bm.Height - 1, (int)(bm.Height * 0.65 * (j + 0.5) / 8)));
+                        s += 0.299 * px.R + 0.587 * px.G + 0.114 * px.B; n++;
+                    }
+        }
+        catch { }
+        v = n > 0 ? (float)(s / n) : 0f;
+        olBnLum[im] = v;
+        return v;
+    }
+
     Image OlBannerOf(string pseudo)
     {
         if (string.IsNullOrEmpty(pseudo)) return null;
@@ -15862,6 +15918,15 @@ partial class Canvas
             });
         }
         return null;
+    }
+
+    void OlSetTextColor(string hex)
+    {
+        OlCall("PATCH", "/v1/me", "{\"text_color\":" + Js.Q(hex) + "}", delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc == 200) { olProfJ = null; OlLoadProfile(); }
+            Invalidate();
+        });
     }
 
     void OlPickBanner()
