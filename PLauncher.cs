@@ -1603,6 +1603,8 @@ partial class Canvas : Control
             Txt(g, "ou clique pour le choisir", fS, cSub, new RectangleF(rUpd.X, rUpd.Y + 30, rUpd.Width, 16), sfCM);
         if (updMsg != null)
             Txt(g, updMsg, fS, updErr ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 992, iw, 16), sfLM);
+        else if (remInfo != null)
+            Txt(g, remInfo, fS, remInfo.StartsWith("Vérif") ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(ix, y0 + 992, iw, 32), sfLW);
         DrawSettingsExtra(g, P, ix, iw, y0, gold, dk);
         g.Restore(stS);
     }
@@ -4524,7 +4526,6 @@ partial class Canvas
         if (lite) { rTabHome = Rectangle.Empty; rTabLib = Rectangle.Empty; rTabMsg = Rectangle.Empty; rTabInp = Rectangle.Empty; }
         int sx = lite ? rLogo.Right + 14 : rTabInp.Right + 16;
         rBotBar = Rectangle.Empty;
-        if (!lite && botRoom != null) { rBotBar = new Rectangle(sx, (navH - 28) / 2, VW >= 1100 ? 176 : 100, 28); sx = rBotBar.Right + 14; }
         int sw = Math.Max(110, Math.Min(460, (lite ? rBin.X : rHub.X) - 16 - sx));
         rSrchField = new Rectangle(sx, (navH - 34) / 2, sw, 34);
         rSearch = rSrchField;
@@ -6993,7 +6994,8 @@ partial class Canvas
 
     string remVer, remErr, remAsked, remHash, updSrcHash;
     bool remRev, remFirst = true;
-    bool remBusy, updAuto;
+    bool remBusy, updAuto, chkBusy;
+    string remInfo, chkErr, dlErr;
     Timer chkTimer;
     Rectangle rUpdB, rUpdBtn;
     long remLast;
@@ -7097,13 +7099,13 @@ partial class Canvas
     void CheckRemote()
     {
         string url = EffUrl();
-        if (remBusy || updBusy || url.IndexOf("VOTRE_", StringComparison.Ordinal) >= 0) return;
-        remBusy = true;
+        if (remBusy || updBusy || chkBusy || url.IndexOf("VOTRE_", StringComparison.Ordinal) >= 0) return;
+        chkBusy = true; chkErr = null;
         remLast = DateTime.UtcNow.Ticks;
         var th = new System.Threading.Thread(() =>
         {
             string nv = null, hh = null;
-            try { var d = FetchBytes(url); nv = VerOf(d); if (nv != null) hh = HashOf(d); } catch { }
+            try { var d = FetchBytes(url); nv = VerOf(d); if (nv != null) hh = HashOf(d); else chkErr = d == null ? "réponse vide" : "fichier distant invalide"; } catch (Exception ex) { chkErr = ex.Message; }
             try { BeginInvoke((Action)(() => RemoteChecked(nv, hh))); } catch { }
         });
         th.IsBackground = true;
@@ -7113,7 +7115,7 @@ partial class Canvas
 
     void RemoteChecked(string nv, string hh)
     {
-        remBusy = false;
+        chkBusy = false;
         Version vn, vc;
         bool newer = false, rev = false;
         if (nv != null && Version.TryParse(nv, out vn) && Version.TryParse(Ver, out vc))
@@ -7130,6 +7132,9 @@ partial class Canvas
                 else if (!string.Equals(lh, hh, StringComparison.OrdinalIgnoreCase)) { newer = true; rev = true; }
             }
         }
+        remInfo = nv == null ? "Vérification impossible : " + (chkErr ?? "erreur réseau")
+            : (newer ? "Nouvelle version trouvée : v" + nv : "À jour (v" + Ver + ", GitHub : v" + nv + ")");
+        Invalidate(Rectangle.Inflate(rSet, 6, 6));
         bool first = remFirst;
         remFirst = false;
         if (newer)
@@ -7157,7 +7162,8 @@ partial class Canvas
         var th = new System.Threading.Thread(() =>
         {
             byte[] data = null;
-            try { data = FetchBytes(url); } catch { }
+            dlErr = null;
+            try { data = FetchBytes(url); } catch (Exception ex) { dlErr = ex.Message; }
             try { BeginInvoke((Action)(() => RemoteDownloaded(data))); } catch { }
         });
         th.IsBackground = true;
@@ -7167,7 +7173,7 @@ partial class Canvas
     void RemoteDownloaded(byte[] data)
     {
         remBusy = false;
-        if (VerOf(data) == null) { remErr = "Téléchargement impossible. Réessaie plus tard."; Invalidate(rSide); return; }
+        if (VerOf(data) == null) { remErr = "Téléchargement impossible" + (dlErr != null ? " : " + dlErr : ". Réessaie plus tard."); Invalidate(rSide); return; }
         try
         {
             Directory.CreateDirectory(updDir);
@@ -8513,6 +8519,7 @@ partial class Canvas
         if (r == botRoom) chatStatus = null;
         bool bad = chatStatus != null && (chatStatus.StartsWith("Hors") || chatStatus.StartsWith("Relais") || chatStatus.StartsWith("Messagerie non"));
         Txt(g, r == botRoom ? (botTyping ? "écrit…" : "Assistant local  ·  relation : " + BotLevel()) : (chatStatus ?? ""), fS, bad ? Color.FromArgb(226, 100, 100) : cSub, new RectangleF(rMsgHead.X + 64, rMsgHead.Y + 32, rMsgHead.Width - 80, 18), sfLM);
+        if (r == botRoom) DrawBotRelBar(g, new Rectangle(rMsgHead.Right - 200, rMsgHead.Y + 22, 180, 8));
 
         // messages
         if (chatDirty || chatLayRoom != r || chatLayW != rMsgBody.Width || chatLay.Count != r.Msgs.Count) RebuildChatLay();
@@ -11786,6 +11793,13 @@ partial class Canvas
         using (var p = RA(new Rectangle(tx, tr.Y, fw, 6), 3)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
     }
 
+    void DrawBotRelBar(Graphics g, Rectangle tr)
+    {
+        Txt(g, "Relation : " + BotLevel(), fS, Gold, new RectangleF(tr.X, tr.Y - 18, tr.Width, 16), sfRM);
+        using (var p = RA(tr, 4)) using (var b = new SolidBrush(Mix(cBar, tint, 0.2f))) g.FillPath(b, p);
+        using (var p = RA(new Rectangle(tr.X, tr.Y, Math.Max(8, (int)(tr.Width * botRel / 100f)), tr.Height), 4)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+    }
+
     void DrawBotSide(Graphics g, Rectangle S)
     {
         int pad = 16, y = S.Y + 18;
@@ -11811,7 +11825,7 @@ partial class Canvas
         y += 34;
         Txt(g, "Demande-lui", fS, cSub, new RectangleF(S.X + pad, y, S.Width - pad * 2, 16), sfLM);
         y += 20;
-        string[] sug = { "À quoi tu sers ?", "Recommande-moi un jeu", "Range ma bibliothèque", "Classe mes logiciels", "Mes stats", "Raconte une blague" };
+        string[] sug = { "À quoi tu sers ?", "Recommande-moi un jeu", "Range ma bibliothèque", "Classe mes logiciels", "Mes stats" };
         int limitY = S.Bottom - reserve - 100;
         foreach (string s in sug)
         {
@@ -12083,16 +12097,6 @@ en: Tip: drop a .plbot file in the window to change the bot.
 t: comment te modifier | changer de bot | autre bot | modifier le bot | mod bot | plbot | how to mod you | change the bot | other bot | custom bot
 fr: Glisse simplement un fichier .plbot dans la fenetre de PLauncher : il remplace mes reponses. Un fichier d'exemple avec toutes les regles est fourni avec le launcher.
 en: Just drop a .plbot file in the PLauncher window: it replaces my answers. An example file with all the rules comes with the launcher.
-
-[joke]
-t: raconte une blague | une blague | fais moi rire | blague | tell me a joke | joke | make me laugh | funny
-fr: Pourquoi les manettes ne mentent jamais ? Parce qu'elles ont toujours les boutons en face !
-fr: Un joueur dit a son PC : je reviens dans 5 minutes. Le PC : tu dis ca depuis 3 heures.
-fr: Qu'est-ce qu'un joueur dit quand il perd ? C'est le lag.
-en: Why can a gamepad never lie? Because all its buttons are always out in the open!
-en: A gamer tells the PC: I will be back in 5 minutes. The PC: you have been saying that for 3 hours.
-en: What does a gamer say after losing? It was the lag.
-rel: 1
 
 [laugh]
 t: mdr | lol | haha | hihi | ptdr | xd | hahaha | lmao
