@@ -15759,11 +15759,11 @@ partial class Canvas
                 for (int si = 0; si < sw.Length; si++)
                 {
                     var sr0 = new Rectangle(x + w - 190 + si * 26, hero.Bottom - 70, 22, 22);
-                    string sv = sw[si];
-                    using (var sb0 = new SolidBrush(sv.Length == 0 ? Color.FromArgb(120, 120, 130) : ColorTranslator.FromHtml(sv))) g.FillEllipse(sb0, sr0);
+                    string swc = sw[si];
+                    using (var sb0 = new SolidBrush(swc.Length == 0 ? Color.FromArgb(120, 120, 130) : ColorTranslator.FromHtml(swc))) g.FillEllipse(sb0, sr0);
                     using (var sp0 = new Pen(Color.FromArgb(160, 255, 255, 255), 1f)) g.DrawEllipse(sp0, sr0);
-                    if (sv.Length == 0) Txt(g, "A", fS, Color.White, sr0, sfCM);
-                    OlAdd(sr0, delegate { OlSetTextColor(sv); });
+                    if (swc.Length == 0) Txt(g, "A", fS, Color.White, sr0, sfCM);
+                    OlAdd(sr0, delegate { OlSetTextColor(swc); });
                 }
             }
         }
