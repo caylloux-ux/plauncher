@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("PLauncher")]
 [assembly: AssemblyDescription("Launcher de jeux et d'applications")]
 [assembly: AssemblyCopyright("PLauncher")]
-[assembly: AssemblyVersion("0.2.8.0")]
-[assembly: AssemblyFileVersion("0.2.8.0")]
+[assembly: AssemblyVersion("0.2.9.0")]
+[assembly: AssemblyFileVersion("0.2.9.0")]
 
 class App
 {
@@ -2438,6 +2438,21 @@ partial class Canvas : Control
         catch { outExe = Path.Combine(Path.GetTempPath(), "PLauncher_" + Guid.NewGuid().ToString("N") + ".exe"); }
         string devSrc = null;
         devSrc = DevSrcFind();
+        if (devSrc == null && IsDevBuild())
+        {
+            // la version développeur ne doit jamais se transformer en version classique
+            string picked = null;
+            if (!updAuto)
+                using (var dlg = new OpenFileDialog())
+                {
+                    dlg.Title = "Version développeur : indique ton fichier PLauncherDev.cs (sinon la mise à jour est annulée)";
+                    dlg.Filter = "PLauncherDev.cs|PLauncherDev.cs";
+                    if (dlg.ShowDialog() == DialogResult.OK) picked = dlg.FileName;
+                }
+            if (picked == null) { SetUpd("Mise à jour annulée : PLauncherDev.cs introuvable (ta version développeur est conservée).", true); return; }
+            try { File.WriteAllText(Path.Combine(dir, "devsrc.txt"), picked); } catch { }
+            devSrc = picked;
+        }
         string args = "/nologo /codepage:65001 /target:winexe /optimize+ " +
                       (ico != null ? "/win32icon:\"" + ico + "\" " : "") +
                       "/out:\"" + outExe + "\" /r:System.Windows.Forms.dll /r:System.Drawing.dll \"" + src + "\"" + (devSrc != null ? " \"" + devSrc + "\"" : "");
@@ -2484,11 +2499,25 @@ partial class Canvas : Control
         {
             string dd = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "PLauncherDev.cs");
             string mem = Path.Combine(dir, "devsrc.txt");
-            if (File.Exists(dd)) { try { File.WriteAllText(mem, dd); } catch { } return dd; }
+            string keep = Path.Combine(Path.Combine(dir, "dev"), "PLauncherDev.cs");
+            if (File.Exists(dd))
+            {
+                try { Directory.CreateDirectory(Path.GetDirectoryName(keep)); File.Copy(dd, keep, true); } catch { }   // copie de sécurité locale
+                try { File.WriteAllText(mem, dd); } catch { }
+                return dd;
+            }
             if (File.Exists(mem)) { string m = File.ReadAllText(mem).Trim(); if (File.Exists(m)) return m; }
+            if (File.Exists(keep)) return keep;
         }
         catch { }
         return null;
+    }
+
+    // vrai si cet exe a été compilé avec PLauncherDev.cs (la version développeur définit DevBuildMarker)
+    static bool IsDevBuild()
+    {
+        try { return typeof(Canvas).GetMethod("DevBuildMarker", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null; }
+        catch { return false; }
     }
 
     void FinishUpdate(int code, string outExe, string output)
@@ -3216,7 +3245,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.2.8";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.2.9";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -7385,7 +7414,7 @@ partial class Canvas
         if (VerOf(data) == null) { UpdLog("download failed: " + (dlErr ?? "invalid file")); remErr = "Téléchargement impossible" + (dlErr != null ? " : " + dlErr : ". Réessaie plus tard."); Invalidate(rSide); return; }
         // exe déjà compilé (même fichier pour tout le monde, vérifié par SHA-256) : évite la compilation locale que les antivirus n'aiment pas
         string nvr = VerOf(data), eu = EffUrl();
-        if (DevSrcFind() == null && nvr != null && eu.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        if (DevSrcFind() == null && !IsDevBuild() && nvr != null && eu.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
         {
             remBusy = true; Invalidate(rSide);
             string baseUrl = eu.Substring(0, eu.Length - 3);
