@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.1.4.0")]
-[assembly: AssemblyFileVersion("0.1.4.0")]
+[assembly: AssemblyVersion("0.1.6.0")]
+[assembly: AssemblyFileVersion("0.1.6.0")]
 
 class App
 {
@@ -112,6 +112,7 @@ partial class Canvas : Control
     Timer expTimer, barTimer;
     bool shrink, wheelTrans, showBar = true, setOpen, sliderDrag;
     int animLv = 3, pressGrpStart, warnStart, swPad = 10;
+    Rectangle rBinEmpty, rChkBtn;
     Rectangle rGear, rSet, rSegA, rSegB, rSwBar, rSwWheel, rSlider, rBinPop;
     Grp dragBub, pressGrp, lastSwap, hovWheel;
     Point grabOff;
@@ -1524,7 +1525,12 @@ partial class Canvas : Control
             fS, cSub, new RectangleF(P.X + 14, P.Y + 25, P.Width - 28, 14), sfLM);
         for (int i = 0; i < binVis.Count; i++) DrawBinItem(g, binVis[i], binRects[i]);
         if (bin.Count > binVis.Count)
-            Txt(g, "+" + (bin.Count - binVis.Count) + " autres", fS, cSub, new RectangleF(P.X + 14, P.Bottom - 20, P.Width - 28, 14), sfLM);
+            Txt(g, "+" + (bin.Count - binVis.Count) + " autres", fS, cSub, new RectangleF(P.X + 14, P.Bottom - 56, P.Width - 28, 14), sfLM);
+        if (!rBinEmpty.IsEmpty)
+        {
+            using (var p = RA(rBinEmpty, 8)) using (var b = new SolidBrush(Color.FromArgb(226, 74, 74))) g.FillPath(b, p);
+            Txt(g, "Vider la corbeille", fB, Color.White, rBinEmpty, sfCM);
+        }
     }
 
     void DrawMiniSw(Graphics g, Rectangle r, bool on)
@@ -1588,7 +1594,13 @@ partial class Canvas : Control
         Txt(g, "5 s", fS, cSub, new RectangleF(tx1 - 32, ty + 12, 40, 16), sfRM);
         Txt(g, "Options", fB, cText, new RectangleF(ix, y0 + 142, iw, 20), sfLM);
 
-        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 930, iw, 20), sfLM);
+        Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 930, iw - 140, 20), sfLM);
+        using (var p = RA(rChkBtn, 8))
+        {
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.08f))) g.FillPath(b, p);
+            using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Vérifier maintenant", fS, cText, rChkBtn, sfCM);
         using (var p = RA(rUpd, 12))
         {
             using (var b = new SolidBrush(updHot ? Color.FromArgb(40, gold) : Mix(cBar, tint, 0.06f))) g.FillPath(b, p);
@@ -1890,6 +1902,7 @@ partial class Canvas : Control
             }
             if (binOpen && hb != 6)
             {
+                if (!rBinEmpty.IsEmpty && rBinEmpty.Contains(e.Location)) { EmptyBin(); return; }
                 if (bp != null && bp == BinItemAt(e.Location))
                 {
                     if (e.Clicks < 2) { bp.Sel = !bp.Sel; Invalidate(Rectangle.Inflate(rBinPop, 12, 12)); }
@@ -2228,15 +2241,17 @@ partial class Canvas : Control
     void LayoutBinPop()
     {
         binVis.Clear(); binRects.Clear();
+        rBinEmpty = Rectangle.Empty;
         if (!binOpen || bin.Count == 0 || rBin.IsEmpty) { rBinPop = Rectangle.Empty; return; }
         int availW = VW - 2 * M;
         int c2 = Math.Max(1, Math.Min(5, (availW - 28) / BW));
         int vis = Math.Min(bin.Count, c2 * 3);
         int r2 = (vis + c2 - 1) / c2;
-        int w = c2 * BW + 28, h = 40 + r2 * BHt + 12 + (bin.Count > vis ? 18 : 0);
+        int w = c2 * BW + 28, h = 40 + r2 * BHt + 12 + (bin.Count > vis ? 18 : 0) + 34;
         int x = Math.Max(M, Math.Min(rBin.X, VW - M - w));
         int y = rMenu.Bottom + 8;
         rBinPop = new Rectangle(x, y, w, h);
+        rBinEmpty = new Rectangle(x + w - 14 - 150, y + h - 36, 150, 26);
         for (int i = 0; i < vis; i++)
         {
             binVis.Add(bin[i]);
@@ -2263,6 +2278,7 @@ partial class Canvas : Control
         rSwWheel = new Rectangle(x + w - 16 - 44, y0 + 396, 44, 26);
         rSlider = new Rectangle(ix + 6, y0 + 94, iw - 12, 24);
         rUpd = new Rectangle(ix, y0 + 954, iw, 56);
+        rChkBtn = new Rectangle(ix + iw - 132, y0 + 927, 132, 24);
         rSwDark = new Rectangle(x + w - 16 - 44, y0 + 168, 44, 26);
         rSwSort = new Rectangle(x + w - 16 - 44, y0 + 206, 44, 26);
         rSwStart = new Rectangle(x + w - 16 - 44, y0 + 244, 44, 26);
@@ -2308,6 +2324,7 @@ partial class Canvas : Control
 
     void SetUpd(string msg, bool err)
     {
+        UpdLog((err ? "ERROR " : "info ") + msg);
         updMsg = msg; updErr = err;
         if (err) updAuto = false;
         Invalidate(Rectangle.Inflate(rSet, 6, 6));
@@ -2390,6 +2407,7 @@ partial class Canvas : Control
     void FinishUpdate(int code, string outExe, string output)
     {
         updBusy = false;
+        UpdLog("compile finished code=" + code + (code != 0 ? " " + (output.Length > 600 ? output.Substring(0, 600) : output).Replace('\n', ' ') : ""));
         bool auto = updAuto;
         updAuto = false;
         if (code != 0 || !File.Exists(outExe))
@@ -2652,6 +2670,7 @@ partial class Canvas : Control
         else if (rScanBtn.Contains(pt)) { if (!scanning) { setOpen = false; rSet = Rectangle.Empty; StartScan(false); } }
         else if (ChipClick(pt)) { }
         else if (SetV4Click(pt)) { }
+        else if (rChkBtn.Contains(pt)) { remInfo = "Vérification en cours…"; remLast = 0; CheckRemote(); Invalidate(rSet); }
         else if (rUpd.Contains(pt)) PickUpdate();
         else if (!rSet.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; Invalidate(); return; }
         Save();
@@ -2677,6 +2696,18 @@ partial class Canvas : Control
         if (a.Sel) warnStart = Environment.TickCount;
         Go(a, a == hov ? Hov : 1f);
         Invalidate(Rectangle.Inflate(rMenu, 8, 8));
+    }
+
+    void EmptyBin()
+    {
+        foreach (var a in bin)
+        {
+            DeleteIcon(a.Png);
+            if (a.Img != null) a.Img.Dispose();
+        }
+        bin.Clear();
+        binOpen = false; LayoutBinPop();
+        Relayout(); Save(); ScheduleExpiry(); Invalidate();
     }
 
     void ThrowSel()
@@ -2723,6 +2754,12 @@ partial class Canvas : Control
             bin.Insert(0, a);
         }
         Prune(); RankAll(); Relayout(); Save(); ScheduleExpiry();
+        if (TrashOn() && bin.Count > 0)
+        {
+            CloseLink(); setOpen = false; rSet = Rectangle.Empty; palGrp = null;
+            foreach (var bx in bin) bx.Sel = false;
+            binOpen = true; LayoutBinPop();
+        }
         int n = list.Count;
         if (animLv > 0)
         {
@@ -2878,6 +2915,7 @@ partial class Canvas : Control
                         BotEvent("session", (int)((DateTime.UtcNow.Ticks - t0) / TimeSpan.TicksPerSecond));
                         if (a.Runs > 0) a.Runs--;
                         PerfEnd(a);
+                        try { if (remVer != null && !ContainsFocus && !AnyRunning() && !updBusy && !remBusy) InstallRemote(); } catch { }
                         RankAll(); Save(); Invalidate();
                         p.Dispose();
                     };
@@ -3088,7 +3126,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.1.4";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.1.6";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -7043,6 +7081,10 @@ partial class Canvas
                 {
                     if (DateTime.UtcNow.Ticks - remLast > 2L * 60 * TimeSpan.TicksPerSecond) CheckRemote();
                 };
+                if (f != null) f.Deactivate += (s3, e3) =>
+                {
+                    try { if (remVer != null && !updBusy && !remBusy && !AnyRunning()) InstallRemote(); } catch { }
+                };
             }
             catch { }
         };
@@ -7121,6 +7163,24 @@ partial class Canvas
         th.Start();
     }
 
+    static void UpdLog(string s)
+    {
+        try
+        {
+            string f = Path.Combine(dir, "update.log");
+            Directory.CreateDirectory(dir);
+            if (File.Exists(f) && new FileInfo(f).Length > 60000) File.Delete(f);
+            File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + s + Environment.NewLine);
+        }
+        catch { }
+    }
+
+    bool AnyRunning()
+    {
+        foreach (var a in apps) if (a.Runs > 0) return true;
+        return false;
+    }
+
     void RemoteChecked(string nv, string hh)
     {
         chkBusy = false;
@@ -7144,7 +7204,9 @@ partial class Canvas
             : (newer ? "Nouvelle version trouvée : v" + nv : "À jour (v" + Ver + ", GitHub : v" + nv + ")");
         Invalidate(Rectangle.Inflate(rSet, 6, 6));
         bool first = remFirst;
-        remFirst = false;
+        if (nv != null) remFirst = false;
+        try { chkTimer.Interval = nv == null ? 45000 : 20 * 60 * 1000; } catch { }
+        UpdLog("check local=" + Ver + " remote=" + (nv ?? "?") + " newer=" + newer + " rev=" + rev + " first=" + first + " focus=" + ContainsFocus + " running=" + AnyRunning() + (chkErr != null ? " err=" + chkErr : ""));
         if (newer)
         {
             remVer = nv; remHash = hh; remRev = rev; updErr = false;
@@ -7154,7 +7216,7 @@ partial class Canvas
                 remAsked = key;
                 Toast("Mise à jour disponible", "v" + nv + (rev ? " (révision)" : "") + " : installation automatique");
                 // installs by itself at startup, or when the launcher is in the background
-                if (!updBusy && (first || !ContainsFocus)) { InstallRemote(); return; }
+                if (!updBusy && (first || !ContainsFocus) && !AnyRunning()) { InstallRemote(); return; }
             }
         }
         else { remVer = null; remHash = null; remRev = false; }
@@ -7166,6 +7228,7 @@ partial class Canvas
         if (remBusy || updBusy) return;
         string url = EffUrl();
         remBusy = true; remErr = null; updErr = false; updMsg = null;
+        UpdLog("install: download " + url);
         Invalidate(rSide);
         var th = new System.Threading.Thread(() =>
         {
@@ -7181,7 +7244,7 @@ partial class Canvas
     void RemoteDownloaded(byte[] data)
     {
         remBusy = false;
-        if (VerOf(data) == null) { remErr = "Téléchargement impossible" + (dlErr != null ? " : " + dlErr : ". Réessaie plus tard."); Invalidate(rSide); return; }
+        if (VerOf(data) == null) { UpdLog("download failed: " + (dlErr ?? "invalid file")); remErr = "Téléchargement impossible" + (dlErr != null ? " : " + dlErr : ". Réessaie plus tard."); Invalidate(rSide); return; }
         try
         {
             Directory.CreateDirectory(updDir);
@@ -10891,6 +10954,7 @@ partial class Canvas
     float botRel = 6f;
     int botVisitDay, botDecayDay, botGainDay, botSugDay, botRestDay, botFallbacks;
     float botGainToday;
+    int botNameTry;
     string botUser, botPending, botLang = "fr", botLastReply, botNotes = "";
     int botInsDay, botIns, botUseDay, botUseStreak, botBonusDay, botPlayDay, botCusToday, botAddToday, botMuteLaunch;
     float botBonusToday;
@@ -11414,6 +11478,7 @@ partial class Canvas
         if (!botIntro)
         {
             botIntro = true;
+            if (string.IsNullOrEmpty(botUser)) { botPending = "name"; botNameTry = 0; }
             string w = BotSay("welcome", BotVars());
             if (w != null) outl.Add(w);
         }
@@ -11548,6 +11613,28 @@ partial class Canvas
         string[] toks = norm.Length == 0 ? new string[0] : norm.Split(' ');
         botLang = BLang(toks, botLang);
         var vars = BotVars();
+        if (BotIsInsult(toks)) return BotInsult(-3);
+        if (botPending == "name")
+        {
+            botNameTry++;
+            var itn = BotMatch(toks, norm);
+            string cand = BotNameFrom(text);
+            bool social = itn != null && (itn.Name == "greet" || itn.Name == "bye" || itn.Name == "goodnight" || itn.Name == "yes" || itn.Name == "no" ||
+                itn.Name == "thanks" || itn.Name == "ok" || itn.Name == "imfine" || itn.Name == "imbad" || itn.Name == "help" || itn.Name == "laugh" ||
+                itn.Name == "back" || itn.Name == "afk" || itn.Name == "sorry" || itn.Name == "whoareyou" || itn.Name == "purpose" || itn.Name == "howareyou" ||
+                itn.Name == "insult" || itn.Name == "quiet" || itn.Name == "name");
+            if (cand != null && !social)
+            {
+                botPending = null; botNameTry = 0; botUser = cand;
+                SaveBotState();
+                vars["name"] = cand;
+                string ns = BotSay("name_set", vars);
+                if (ns != null) res.Add(ns);
+                BotGain(1f);
+                return res;
+            }
+            if (botNameTry >= 3 || (itn != null && itn.Name == "name")) { botPending = null; botNameTry = 0; }
+        }
         if (botPending == "fav")
         {
             botPending = null;
@@ -11921,6 +12008,36 @@ partial class Canvas
         botLT.Start();
     }
 
+    static readonly string[] BInsStrong = {
+        "ntm", "ntmlp", "fdp", "slp", "pd", "tdc", "tg", "ftg", "vtff", "enc", "encule", "enculee", "connard", "connasse", "salope", "pute", "batard", "batarde",
+        "ordure", "abruti", "abrutie", "imbecile", "cretin", "cretine", "debile", "idiot", "idiote", "stupide", "retarde", "fuck", "fucking", "bitch", "asshole",
+        "moron", "jerk", "bastard", "scumbag", "dickhead" };
+    static readonly string[] BInsWeak = {
+        "nul", "nulle", "bete", "inutile", "pourri", "pourrie", "moche", "horrible", "merdique", "naze", "merde", "useless", "stupid", "dumb", "trash",
+        "garbage", "worthless", "pathetic", "lame", "crap", "shit", "suck", "sucks", "hate", "deteste", "hais", "saoules", "saoule" };
+    static readonly string[] BInsAddr = { "tu", "t", "te", "ta", "toi", "ton", "tes", "you", "your", "bot", "u", "ya" };
+
+    static bool BTokIn(string[] list, string u)
+    {
+        foreach (string s in list) if (s == u || (s.Length >= 5 && u.Length >= 5 && BTokSim(u, s) >= 0.9)) return true;
+        return false;
+    }
+
+    static bool BotIsInsult(string[] toks)
+    {
+        if (toks.Length == 0 || toks.Length > 14) return false;
+        bool strong = false, weak = false, addr = false;
+        foreach (string u in toks)
+        {
+            if (BTokIn(BInsStrong, u)) strong = true;
+            else if (BTokIn(BInsWeak, u)) weak = true;
+            if (Array.IndexOf(BInsAddr, u) >= 0) addr = true;
+        }
+        if (strong) return addr || toks.Length <= 4;
+        if (weak) return addr || toks.Length <= 2;
+        return false;
+    }
+
     List<string> BotInsult(int rel)
     {
         var res = new List<string>();
@@ -12045,6 +12162,17 @@ partial class Canvas
         return res;
     }
 
+    static string BotNameFrom(string text)
+    {
+        string s = (text ?? "").Trim().Trim('!', '?', '.', ',', ';', ':', ' ');
+        if (s.Length < 2 || s.Length > 24) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(s, @"(?i)^(?:moi\s+)?(?:c['’ ]?est|je suis|ici|i am|i['’]m|im|it['’]s|mon (?:pseudo|nom) (?:est|c'est))\s+(\p{L}[\p{L}\p{N}_\-\.]{1,23})$");
+        if (m.Success) return m.Groups[1].Value;
+        if (System.Text.RegularExpressions.Regex.IsMatch(s, @"^[\p{L}\p{N}_\-\.']{2,24}$")) return s;
+        if (System.Text.RegularExpressions.Regex.IsMatch(s, @"^[\p{L}\p{N}_\-\.']{2,12} [\p{L}\p{N}_\-\.']{2,11}$")) return s;
+        return null;
+    }
+
     List<string> BotActName(string text)
     {
         var res = new List<string>();
@@ -12061,7 +12189,7 @@ partial class Canvas
             res.Add(BotSay("name_set", v));
             BotGain(1f);
         }
-        else res.Add(BotSay("name_ask", v));
+        else { res.Add(BotSay("name_ask", v)); botPending = "name"; botNameTry = 0; }
         return res;
     }
 
@@ -12405,7 +12533,7 @@ en: That's kind, you're making me happy!
 
 [insult]
 rel: -3
-t: nul | tu es nul | t es nul | tu es nulle | nulle | idiot | idiote | stupide | bete | debile | con | connard | connasse | abruti | imbecile | cretin | ta gueule | tg | ferme ta gueule | je te deteste | je te hais | tu me saoules | tu sers a rien | tu es inutile | t es inutile | tu es merdique | tu es naze | t es naze | naze | pourri | tu es pourri | tu es horrible | tu es moche | merde | you suck | stupid | useless | dumb | moron | jerk | fuck you | fuck off | bitch | asshole | i hate you | you are bad | you are trash | you are garbage | worthless | pathetic | lame bot | stupid bot | dumb bot | trash bot | go to hell | you are an idiot | you are stupid | you are dumb | you are useless
+t: ntm | nique ta mere | slp | salope | pd | fdp | fils de pute | ntmlp | tdc | tete de con | sale con | va te faire foutre | casse toi | gros con | ducon | enfoire | batard | encule | tu pues | ferme ta bouche | gtfo | stfu | screw you | piss off | dickhead | scum | putain de bot | nul | tu es nul | t es nul | tu es nulle | nulle | idiot | idiote | stupide | bete | debile | con | connard | connasse | abruti | imbecile | cretin | ta gueule | tg | ferme ta gueule | je te deteste | je te hais | tu me saoules | tu sers a rien | tu es inutile | t es inutile | tu es merdique | tu es naze | t es naze | naze | pourri | tu es pourri | tu es horrible | tu es moche | merde | you suck | stupid | useless | dumb | moron | jerk | fuck you | fuck off | bitch | asshole | i hate you | you are bad | you are trash | you are garbage | worthless | pathetic | lame bot | stupid bot | dumb bot | trash bot | go to hell | you are an idiot | you are stupid | you are dumb | you are useless
 fr: Je ne jouerais pas à ces jeux à ta place... Fais attention à ce que tu dis, ou je m'en occupe.
 en: I wouldn't play these games in your place... Watch what you say, or I'll deal with it.
 
