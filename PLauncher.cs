@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PLauncher")]
 [assembly: AssemblyProduct("PLauncher")]
-[assembly: AssemblyVersion("0.2.2.0")]
-[assembly: AssemblyFileVersion("0.2.2.0")]
+[assembly: AssemblyVersion("0.2.6.0")]
+[assembly: AssemblyFileVersion("0.2.6.0")]
 
 class App
 {
@@ -701,6 +701,7 @@ partial class Canvas : Control
         bool any = false;
         foreach (var a in apps) if (StepApp(a)) any = true;
         if (StepSw()) any = true;
+        if (StepUi()) any = true;
         if (StepNum()) any = true;
         if (StepRoulette()) any = true;
         if (StepFx()) any = true;
@@ -727,6 +728,34 @@ partial class Canvas : Control
         }
         Inv(a);
         return a.Anim;
+    }
+
+    // ---- animations d'interface : glissement des panneaux/onglets, roue des paramètres (durée liée au curseur « Durée des animations ») ----
+    float uiSet, uiSlide = 1f; int uiSlideDir = 1, uiLast;
+    int UiMs() { return (lite || animLv <= 0) ? 0 : 110 + animLv * 80; }
+    static float UiEase(float t) { t = Math.Max(0f, Math.Min(1f, t)); float u = 1f - t; return 1f - u * u * u; }
+    void UiSlideStart(int dir)
+    {
+        if (UiMs() == 0) { uiSlide = 1f; return; }
+        uiSlide = 0f; uiSlideDir = dir; uiLast = Environment.TickCount; Kick();
+    }
+    bool StepUi()
+    {
+        int ms = UiMs(); int now = Environment.TickCount;
+        float dt = now - uiLast; uiLast = now;
+        if (dt < 0f || dt > 100f) dt = 16f;
+        bool m = false;
+        float tgt = setOpen ? 1f : 0f;
+        if (ms == 0) { if (uiSet != tgt) { uiSet = tgt; m = true; } if (uiSlide < 1f) { uiSlide = 1f; m = true; } }
+        else
+        {
+            float st = dt / ms;
+            if (uiSet < tgt) { uiSet = Math.Min(tgt, uiSet + st); m = true; }
+            else if (uiSet > tgt) { uiSet = Math.Max(tgt, uiSet - st); m = true; }
+            if (uiSlide < 1f) { uiSlide = Math.Min(1f, uiSlide + dt / (ms * 1.1f)); m = true; }
+        }
+        if (m) Invalidate();
+        return m;
     }
 
     bool StepSw()
@@ -971,7 +1000,15 @@ partial class Canvas : Control
         DrawFilter(g);
         DrawTagFilter(g);
         DrawBgBtn(g);
-        if (tab == 2) DrawChatTab(g); else if (tab == 3) DrawInputTab(g); else DrawSide(g);
+        if (uiSlide < 1f && UiMs() > 0)
+        {
+            var sc2 = g.Save();
+            g.SetClip(new Rectangle(0, navH, VW, Math.Max(0, VH - navH)), CombineMode.Intersect);
+            g.TranslateTransform(uiSlideDir * (1f - UiEase(uiSlide)) * 56f, 0);
+            if (tab == 2) DrawChatTab(g); else if (tab == 3) DrawInputTab(g); else DrawSide(g);
+            g.Restore(sc2);
+        }
+        else if (tab == 2) DrawChatTab(g); else if (tab == 3) DrawInputTab(g); else DrawSide(g);
         DrawUpdBanner(g);
         DrawMenu(g);
         DrawBinPop(g);
@@ -1019,6 +1056,17 @@ partial class Canvas : Control
     }
 
     void DrawGear(Graphics g, float cx, float cy, Color c)
+    {
+        float ang = lite ? 0f : UiEase(uiSet) * 180f;
+        if (!lite && uiSet != (setOpen ? 1f : 0f)) Kick();
+        if (ang <= 0.01f) { DrawGearRaw(g, cx, cy, c); return; }
+        var sg = g.Save();
+        g.TranslateTransform(cx, cy); g.RotateTransform(ang); g.TranslateTransform(-cx, -cy);
+        DrawGearRaw(g, cx, cy, c);
+        g.Restore(sg);
+    }
+
+    void DrawGearRaw(Graphics g, float cx, float cy, Color c)
     {
         using (var pen = new Pen(c, 3f))
         {
@@ -1542,6 +1590,17 @@ partial class Canvas : Control
     }
 
     void DrawSettings(Graphics g)
+    {
+        if (!setOpen || rSet.IsEmpty) return;
+        float e = UiEase(uiSet);
+        if (lite || e >= 0.999f || UiMs() == 0) { DrawSettingsCore(g); return; }
+        var ss = g.Save();
+        g.TranslateTransform((1f - e) * 44f, 0);
+        DrawSettingsCore(g);
+        g.Restore(ss);
+    }
+
+    void DrawSettingsCore(Graphics g)
     {
         if (!setOpen || rSet.IsEmpty) return;
         if (lite) { DrawSetLite(g); return; }
@@ -2648,6 +2707,7 @@ partial class Canvas : Control
     {
         CloseLink();
         setOpen = !setOpen;
+        uiLast = Environment.TickCount; Kick();
         if (setOpen) { setSy = 0; startOn = ReadStartup(); }
         palGrp = null;
         binOpen = false;
@@ -3136,7 +3196,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.2.2";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.2.6";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -4422,6 +4482,7 @@ partial class Canvas
     void SetTab(int t)
     {
         if (tab == t) return;
+        UiSlideStart(t > tab ? 1 : -1);
         tab = t; sy = 0; hovPlat = null;
         TabChanged();
         Relayout();
@@ -13757,7 +13818,7 @@ partial class Canvas
     List<OlAcc> olAccs = new List<OlAcc>();
     int olCur = -1, olSub = 2, olFocus, olSy, olMax, olUnread, olReq, olConvBack;
     Dictionary<string, object> olMe, olPeerProf;
-    string[] olF = new string[12];
+    string[] olF = new string[16];
     List<OlHit> olHits = new List<OlHit>();
     List<KeyValuePair<Rectangle, int>> olChipHits = new List<KeyValuePair<Rectangle, int>>();
     Rectangle olView, olConvRect;
@@ -13768,7 +13829,8 @@ partial class Canvas
     List<object> olCmts = new List<object>();
     byte[] olPostImg; string olPostImgName;
     // amis / messages
-    string olProfU, olProfKind, olMyBadge, olPeerBadge; Dictionary<string, object> olProfJ; List<string> olProfList = new List<string>(); int olStatsAt, olTickN;
+    string olProfU, olProfKind, olMyBadge, olPeerBadge; Dictionary<string, object> olProfJ; List<string> olProfList = new List<string>(); int olStatsAt, olTickN, olProxyMode; bool olDmBusy; long olEditId;
+    int olPTab, olFeedGen; string olSection, olSecTop; int olSecAt; List<KeyValuePair<string, long>> olSecList = new List<KeyValuePair<string, long>>();
     List<object> olFollowing = new List<object>(), olFollowers = new List<object>(), olFriends = new List<object>(), olReqs = new List<object>(), olChats = new List<object>(), olSearchRes;
     string olPeer; long olLastId;
     List<Dictionary<string, object>> olMsgs = new List<Dictionary<string, object>>();
@@ -13801,7 +13863,7 @@ partial class Canvas
         olDev = OlDeviceId();
         OlTrimGifs();
         olTimer = new System.Windows.Forms.Timer();
-        olTimer.Interval = 20000;
+        olTimer.Interval = 30000;
         olTimer.Tick += delegate { OlTick(); };
         olTimer.Start();
         if (OlLogged) OlRefreshMe();
@@ -13896,8 +13958,15 @@ partial class Canvas
             int status = 0; byte[] data = null;
             try
             {
-                try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; } catch { }
+                try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; System.Net.ServicePointManager.Expect100Continue = false; System.Net.ServicePointManager.UseNagleAlgorithm = false; System.Net.ServicePointManager.DefaultConnectionLimit = 8; } catch { }
                 var rq = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                rq.AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate;
+                if (olProxyMode == 0)
+                {
+                    // détection du proxy faite une seule fois : sans proxy configuré, on évite la recherche automatique (plusieurs secondes sur certains PC)
+                    try { var sp = System.Net.WebRequest.GetSystemWebProxy(); var uu = new Uri(url); olProxyMode = (sp.IsBypassed(uu) || sp.GetProxy(uu) == uu) ? 1 : 2; } catch { olProxyMode = 2; }
+                }
+                if (olProxyMode == 1) rq.Proxy = null;
                 rq.Method = method; rq.Timeout = 20000; rq.ReadWriteTimeout = 30000; rq.UserAgent = "PLauncher/" + Ver;
                 rq.Headers["X-PL-Proto"] = "2";
                 if (tok != null) rq.Headers["Authorization"] = "Bearer " + tok;
@@ -13963,6 +14032,8 @@ partial class Canvas
             case "too_big": return "Image trop lourde (400 Ko maximum, elle est normalement réduite automatiquement).";
             case "image_quota": return "3 photos par jour maximum : réessaie demain.";
             case "image_rate": return "Une photo par heure maximum : réessaie plus tard (tu peux publier du texte seul).";
+            case "bad_banner": return "Bannière refusée (format ou taille).";
+            case "banner_daily": return "3 changements de bannière par jour maximum.";
             case "avatar_daily": return "Une seule photo de profil par jour.";
             case "images_disabled": return "Les images sont désactivées dans les messages privés.";
             case "bad_type": return "Format d'image non pris en charge.";
@@ -13976,7 +14047,7 @@ partial class Canvas
     void OlTick()
     {
         if (!OlLogged || !OlOn || !Visible) return;
-        if (tab != 2 && (olTickN++ % 3) != 0) return;   // hors de l'onglet Online : une vérification sur trois (économise les requêtes)
+        if (tab != 2 && (olTickN++ % 5) != 0) return;   // hors de l'onglet Online : une vérification sur trois (économise les requêtes)
         OlCall("GET", "/v1/poll", null, delegate (int sc, Dictionary<string, object> jo)
         {
             if (sc == 200)
@@ -14031,6 +14102,7 @@ partial class Canvas
         if (tbMode == 10) olF[olFocus] = tbText;
         if (OlOn && !OlLogged) s = 3;
         if (s == 5 && olProfU == null) olProfU = OlPseudo;
+        if (s != olSub) UiSlideStart(1);
         olSub = s; olSy = 0; olOpenPost = 0; olGifStrip = false;
         TbMode(s == 0 && CurRoom() != null ? 1 : 0, "");
         OlEnterSub();
@@ -14040,7 +14112,7 @@ partial class Canvas
     void OlEnterSub()
     {
         if (!OlOn || !OlLogged) return;
-        if (olSub == 1) { OlLoadFeed(true); }
+        if (olSub == 1) { OlLoadFeed(true); if (olSecAt == 0 || Environment.TickCount - olSecAt > 300000) OlLoadSections(); }
         else if (olSub == 2) { OlLoadFriends(); }
         else if (olSub == 4) { OlLoadHeld(); }
         else if (olSub == 3) { OlRefreshMe(); }
@@ -14154,7 +14226,7 @@ partial class Canvas
         bool h = false;
         if (olSub >= 10) { DevEnter(olSub, ref h); if (h) return; }
         if (olSub == 3) { if (OlLogged && !olAdding) OlSaveBio(); else OlAuth(false); }
-        else if (olSub == 1) { if (olFocus == 5) OlSendComment(); else OlPublish(); }
+        else if (olSub == 1) { if (olFocus == 5) OlSendComment(); else if (olFocus == 13) { var sg = OlSecSuggest(OlVal(13)); string k13 = OlSecKey(OlVal(13)); if (k13.Length >= 2 && (sg.Count == 0 || sg[0] != k13) && sg.Count == 0) OlOpenSection(k13); else if (sg.Count > 0) OlOpenSection(sg[0]); } else OlPublish(); }
         else if (olSub == 2) { if (olFocus == 6) OlSearch(); else OlSendDm(OlVal(7).Trim(), null); }
     }
 
@@ -14166,6 +14238,7 @@ partial class Canvas
 
     public void OlBtn(Graphics g, Rectangle r, string t, Action a, bool primary)
     {
+        if (!lite && animLv > 0 && r.Contains(PointToClient(Cursor.Position))) r = Rectangle.Inflate(r, 2, 1);
         using (var p = RA(r, 5))
         {
             using (var b = new SolidBrush(primary ? Gold : cBub)) g.FillPath(b, p);
@@ -14535,17 +14608,112 @@ partial class Canvas
     }
 
     // ================= publications =================
+    string OlSecKey(string s)
+    {
+        if (s == null) return "";
+        s = s.Trim().TrimStart('#').ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder();
+        foreach (char ch in s)
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') sb.Append(ch); else if (sb.Length > 0 && sb[sb.Length - 1] != '-') sb.Append('-');
+        }
+        string r = sb.ToString().Trim('-');
+        return r.Length > 24 ? r.Substring(0, 24) : r;
+    }
+
+    static int OlLev(string a, string b)
+    {
+        int[] d = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++) d[j] = j;
+        for (int i = 1; i <= a.Length; i++)
+        {
+            int prev = d[0]; d[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int tmp = d[j];
+                d[j] = Math.Min(Math.Min(d[j] + 1, d[j - 1] + 1), prev + (a[i - 1] == b[j - 1] ? 0 : 1));
+                prev = tmp;
+            }
+        }
+        return d[b.Length];
+    }
+
+    // propositions locales : la section la plus proche de ce qui est tapé, mise à jour à chaque lettre
+    List<string> OlSecSuggest(string typed)
+    {
+        string q = OlSecKey(typed);
+        var res = new List<string>();
+        if (q.Length == 0)
+        {
+            if (olSecTop != null) res.Add(olSecTop);
+            foreach (var kv in olSecList) { if (res.Count >= 6) break; if (!res.Contains(kv.Key)) res.Add(kv.Key); }
+            return res;
+        }
+        var sc = new List<KeyValuePair<int, string>>();
+        foreach (var kv in olSecList)
+        {
+            string n = kv.Key; int s;
+            if (n == q) s = -1;
+            else if (n.StartsWith(q)) s = 0;
+            else if (n.Contains(q)) s = 1;
+            else { int dd = OlLev(q, n.Length > q.Length ? n.Substring(0, q.Length) : n); if (dd > Math.Max(1, q.Length / 3)) continue; s = 2 + dd; }
+            sc.Add(new KeyValuePair<int, string>(s, n));
+        }
+        sc.Sort(delegate (KeyValuePair<int, string> x, KeyValuePair<int, string> y) { return x.Key != y.Key ? x.Key.CompareTo(y.Key) : string.CompareOrdinal(x.Value, y.Value); });
+        for (int i = 0; i < sc.Count && i < 6; i++) res.Add(sc[i].Value);
+        return res;
+    }
+
+    void OlLoadSections()
+    {
+        olSecAt = Environment.TickCount;
+        OlCall("GET", "/v1/sections", null, delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc != 200) return;
+            olSecList.Clear();
+            foreach (object sx in Js.A(jo, "list")) { string n = Js.S(sx, "name"); if (n != null) olSecList.Add(new KeyValuePair<string, long>(n, Js.N(sx, "n"))); }
+            olSecTop = Js.S(jo, "top");
+            if (olPTab == 2 && olSection == null && olSecTop != null) { olSection = olSecTop; OlLoadFeed(true); }
+            Invalidate();
+        });
+    }
+
+    bool OlSecExists(string n) { foreach (var kv in olSecList) if (kv.Key == n) return true; return false; }
+
+    void OlSetPTab(int t)
+    {
+        olPTab = t; olSy = 0; olOpenPost = 0;
+        if (t == 2 && olSection == null && olSecTop != null) olSection = olSecTop;
+        olFeed.Clear(); olFeedNext = 0;
+        OlLoadFeed(true);
+        Invalidate();
+    }
+
+    void OlOpenSection(string name)
+    {
+        olSection = name; olF[13] = ""; if (tbMode == 10 && olFocus == 13) { tbText = ""; tbPos = 0; }
+        OlSetPTab(2);
+    }
+
     void OlLoadFeed(bool reset)
     {
-        if (olFeedBusy) return;
+        if (olFeedBusy && !reset) return;
         olFeedBusy = true;
-        string q = "/v1/feed" + (!reset && olFeedNext > 0 ? "?before=" + olFeedNext : "");
+        int gen = ++olFeedGen;
+        string q;
+        if (olPTab == 1) q = "/v1/feed?only=pinned";
+        else if (olPTab == 2) q = olSection == null ? null : "/v1/feed?section=" + Uri.EscapeDataString(olSection) + (!reset && olFeedNext > 0 ? "&before=" + olFeedNext : "");
+        else q = "/v1/feed" + (!reset && olFeedNext > 0 ? "?before=" + olFeedNext : "");
+        if (q == null) { olFeedBusy = false; olFeed.Clear(); Invalidate(); return; }
+        int myTab = olPTab;
         OlCall("GET", q, null, delegate (int sc, Dictionary<string, object> jo)
         {
+            if (gen != olFeedGen) return;
             olFeedBusy = false;
             if (sc == 200)
             {
-                if (reset) { olFeed.Clear(); olPinned.Clear(); foreach (object px in Js.A(jo, "pinned")) { var pd = px as Dictionary<string, object>; if (pd != null) olPinned.Add(pd); } }
+                if (reset) { olFeed.Clear(); if (myTab != 2) { olPinned.Clear(); foreach (object px in Js.A(jo, "pinned")) { var pd = px as Dictionary<string, object>; if (pd != null) olPinned.Add(pd); } } }
                 foreach (object fx in Js.A(jo, "posts")) { var fd = fx as Dictionary<string, object>; if (fd != null) olFeed.Add(fd); }
                 olFeedNext = Js.N(jo, "next");
             }
@@ -14612,21 +14780,42 @@ partial class Canvas
     {
         string text = OlVal(4).Trim();
         if (text.Length == 0) return;
+        if (olEditId != 0)
+        {
+            if (olBusy) return;
+            olBusy = true; olPostMsg = "Enregistrement…";
+            long eid = olEditId;
+            OlCall("PUT", "/v1/posts/" + eid, "{\"text\":" + Js.Q(text) + "}", delegate (int sc, Dictionary<string, object> jo)
+            {
+                olBusy = false;
+                if (sc == 200)
+                {
+                    olEditId = 0; olF[4] = ""; if (tbMode == 10 && olFocus == 4) { tbText = ""; tbPos = 0; }
+                    olPostMsg = Js.S(jo, "status") == "held" ? "Modification en cours de vérification avant d'être affichée." : "Publication modifiée.";
+                    OlLoadFeed(true);
+                }
+                else olPostMsg = Js.S(jo, "error") == "edit_expired" ? "Trop tard : on ne peut modifier un post que pendant 3 h." : OlErr(sc, jo);
+                Invalidate();
+            });
+            return;
+        }
         long wait = olNextPost - Environment.TickCount;
         if (wait > 0 && olNextPost != 0) { olPostMsg = "Prochaine publication possible dans " + (wait / 1000 / 60) + " min " + ((wait / 1000) % 60) + " s."; return; }
         if (olBusy) return;
         olBusy = true; olPostMsg = "Publication…";
         Action<string> send = delegate (string media)
         {
-            string body = "{\"text\":" + Js.Q(text) + (media != null ? ",\"media\":" + Js.Q(media) : "") + "}";
+            string secK = OlSecKey(OlVal(12));
+            string body = "{\"text\":" + Js.Q(text) + (media != null ? ",\"media\":" + Js.Q(media) : "") + (secK.Length >= 2 ? ",\"section\":" + Js.Q(secK) : "") + "}";
             OlCall("POST", "/v1/posts", body, delegate (int sc, Dictionary<string, object> jo)
             {
                 olBusy = false;
                 if (sc == 200)
                 {
-                    olNextPost = Environment.TickCount + 5 * 60 * 1000; if (olNextPost == 0) olNextPost = 1;
+                    olNextPost = 0;   // le délai est imposé par le serveur (retry_after) : les admins n'en ont pas
                     olF[4] = ""; if (tbMode == 10 && olFocus == 4) { tbText = ""; tbPos = 0; }
-                    olPostImg = null; olPostImgName = null;
+                    olF[12] = ""; if (tbMode == 10 && olFocus == 12) { tbText = ""; tbPos = 0; }
+                    olPostImg = null; olPostImgName = null; olSecAt = 0;
                     if (Js.S(jo, "status") == "held") olPostMsg = "Ta publication est en cours de vérification avant d'être affichée.";
                     else { olPostMsg = null; OlLoadFeed(true); }
                 }
@@ -14736,6 +14925,12 @@ partial class Canvas
         string ps = Js.S(p, "pseudo") ?? "?", txt = Js.S(p, "text") ?? "", mk = Js.S(p, "media_key");
         long id = Js.N(p, "id");
         int th = OlTextH(g, txt, fN, w - 28);
+        string bdg = Js.S(p, "badge");
+        var links = new List<string>();
+        if (bdg == "admin" || bdg == "supporter")
+            foreach (System.Text.RegularExpressions.Match lm in System.Text.RegularExpressions.Regex.Matches(txt, @"https?://[^\s<>""]+"))
+                if (links.Count < 3) links.Add(lm.Value);
+        int lkH = links.Count * 24;
         int imgH = mk != null ? 320 : 0;
         bool openC = olOpenPost == id;
         int cH = 0;
@@ -14744,7 +14939,7 @@ partial class Canvas
             cH = 44;
             foreach (object cx in olCmts) cH += 8 + Math.Max(20, OlTextH(g, Js.S(cx, "text") ?? "", fS, w - 60)) + 16;
         }
-        int h = 56 + th + (imgH > 0 ? imgH + 8 : 0) + 44 + cH;
+        int h = 56 + th + lkH + (imgH > 0 ? imgH + 8 : 0) + 44 + cH;
         var card = new Rectangle(x, y, w, h);
         if (card.Bottom >= olView.Y && card.Y <= olView.Bottom)
         {
@@ -14755,10 +14950,29 @@ partial class Canvas
             OlAdd(avr, delegate { OlOpenProfile(pp); });
             Txt(g, ps, fB, cText, new RectangleF(x + 60, y + 10, w - 200, 20), sfLM);
             OlBadge(g, Js.S(p, "badge"), x + 60 + (int)g.MeasureString(ps, fB).Width + 8, y + 12);
-            Txt(g, OlAgo(Js.N(p, "created_at")), fS, cSub, new RectangleF(x + 60, y + 29, w - 200, 18), sfLM);
+            string agoT = OlAgo(Js.N(p, "created_at"));
+            Txt(g, agoT, fS, cSub, new RectangleF(x + 60, y + 29, w - 200, 18), sfLM);
+            string psec = Js.S(p, "section");
+            if (!string.IsNullOrEmpty(psec))
+            {
+                int sxx = x + 60 + (int)g.MeasureString(agoT, fS).Width + 10;
+                int swd = (int)g.MeasureString("#" + psec, fS).Width + 4;
+                Txt(g, "#" + psec, fS, Gold, new RectangleF(sxx, y + 29, swd + 10, 18), sfLM);
+                OlAdd(new Rectangle(sxx, y + 29, swd, 18), delegate { OlOpenSection(psec); });
+            }
             if (pinned) Txt(g, "Épinglé", fB, Gold, new RectangleF(x + w - 110, y + 10, 96, 20), sfCM);
             Txt(g, txt, fN, cText, new RectangleF(x + 14, y + 54, w - 28, th + 4), sfLW);
-            int cy = y + 56 + th;
+            int cy = y + 56 + th + lkH;
+            for (int li = 0; li < links.Count; li++)
+            {
+                string lu = links[li];
+                string ld = lu.Length > 90 ? lu.Substring(0, 90) + "…" : lu;
+                var lr = new Rectangle(x + 14, y + 56 + th + li * 24, w - 28, 22);
+                Txt(g, ld, fN, Color.FromArgb(120, 170, 235), lr, sfLM);
+                int lw2 = Math.Min(lr.Width, (int)g.MeasureString(ld, fN).Width);
+                using (var lp = new Pen(Color.FromArgb(120, 170, 235), 1f)) g.DrawLine(lp, lr.X, lr.Bottom - 3, lr.X + lw2, lr.Bottom - 3);
+                OlAdd(new Rectangle(lr.X, lr.Y, lw2, lr.Height), delegate { OlOpenLink(lu); });
+            }
             if (mk != null)
             {
                 Image im = OlMediaImg(mk, false);
@@ -14770,6 +14984,15 @@ partial class Canvas
             var lb = new Rectangle(x + 14, cy + 6, 110, 28);
             OlBtn(g, lb, "J'aime  " + Js.N(p, "likes"), delegate { OlLike(p); }, liked);
             OlBtn(g, new Rectangle(lb.Right + 8, cy + 6, 150, 28), "Commentaires  " + Js.N(p, "comments"), delegate { OlToggleComments(id); }, openC);
+            if (string.Equals(ps, OlPseudo, StringComparison.OrdinalIgnoreCase) && (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds - Js.N(p, "created_at") < 3 * 3600 * 1000)
+            {
+                string etx = txt;
+                OlBtn(g, new Rectangle(x + w - 226, y + 9, 100, 26), "Modifier", delegate
+                {
+                    olEditId = id; olF[4] = etx; olSy = 0; olPostImg = null; olPostImgName = null; olPostMsg = null;
+                    OlFocusField(4); Invalidate();
+                }, false);
+            }
             bool canPin = olRole == "helper" || olRole == "supporter";
             if (canPin) OlBtn(g, new Rectangle(x + w - 126, cy + 6, 112, 28), pinned ? "Désépingler" : "Épingler", delegate { OlPin(id, !pinned); }, false);
             DevPost(g, new Rectangle(x + w - 14 - (canPin ? 134 : 0) - 190, cy + 6, 190, 28), id, ps);
@@ -14800,15 +15023,82 @@ partial class Canvas
         string left = null;
         long wait = olNextPost - Environment.TickCount;
         if (olNextPost != 0 && wait > 0) left = "Prochaine publication dans " + (wait / 60000) + " min " + ((wait / 1000) % 60) + " s";
-        OlBtn(g, new Rectangle(x + 12, y + 60, 110, 30), olPostImg != null ? "Photo (ajoutée)" : "Photo", delegate { OlPickPostImage(); }, false);
-        if (olPostImg != null) OlBtn(g, new Rectangle(x + 128, y + 60, 90, 30), "Retirer", delegate { olPostImg = null; olPostImgName = null; }, false);
-        OlBtn(g, new Rectangle(x + w - 132, y + 60, 120, 30), "Publier", delegate { OlPublish(); }, true);
-        Txt(g, left ?? olPostMsg ?? "Vérifié par Plume avant affichage. Photos : 3 par jour, 1 par heure.", fS, cSub, new RectangleF(x + 12, y + 96, w - 24, 22), sfLM);
+        if (olEditId != 0)
+        {
+            OlBtn(g, new Rectangle(x + 12, y + 60, 110, 30), "Annuler", delegate { olEditId = 0; olF[4] = ""; if (tbMode == 10 && olFocus == 4) { tbText = ""; tbPos = 0; } olPostMsg = null; }, false);
+            left = "Modification d'une publication (possible jusqu'à 3 h après l'envoi).";
+        }
+        else OlBtn(g, new Rectangle(x + 12, y + 60, 110, 30), olPostImg != null ? "Photo (ajoutée)" : "Photo", delegate { OlPickPostImage(); }, false);
+        if (olPostImg != null && olEditId == 0) OlBtn(g, new Rectangle(x + 128, y + 60, 90, 30), "Retirer", delegate { olPostImg = null; olPostImgName = null; }, false);
+        OlBtn(g, new Rectangle(x + w - 132, y + 60, 120, 30), olEditId != 0 ? "Enregistrer" : "Publier", delegate { OlPublish(); }, true);
+        if (olEditId == 0) OlFld(g, new Rectangle(x + 226, y + 60, Math.Max(120, w - 226 - 144), 30), 12, "# Section (facultatif)", false);
+        if (olEditId == 0 && tbMode == 10 && olFocus == 12)
+        {
+            int sx2 = x + 12;
+            string typed12 = OlVal(12), key12 = OlSecKey(typed12);
+            var sgc = OlSecSuggest(typed12);
+            if (key12.Length >= 2 && !sgc.Contains(key12)) sgc.Insert(0, key12);
+            Txt(g, "Sections :", fS, cSub, new RectangleF(sx2, y + 98, 70, 18), sfLM); sx2 += 72;
+            foreach (string sn in sgc)
+            {
+                if (sx2 > x + w - 90) break;
+                string lbl = "#" + sn + (OlSecKey(typed12) == sn && !OlSecExists(sn) ? " (nouvelle)" : "");
+                int pw = (int)g.MeasureString(lbl, fS).Width + 16;
+                var pr2 = new Rectangle(sx2, y + 96, pw, 22);
+                using (var pp2 = RA(pr2, 11)) using (var pb2 = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(pb2, pp2);
+                Txt(g, lbl, fS, Gold, pr2, sfCM);
+                string pick = sn;
+                OlAdd(pr2, delegate { olF[12] = pick; OlFocusField(12); tbPos = pick.Length; Invalidate(); });
+                sx2 += pw + 6;
+            }
+        }
+        else Txt(g, left ?? olPostMsg ?? "Vérifié par Plume avant affichage. Photos : 3 par jour, 1 par heure.", fS, cSub, new RectangleF(x + 12, y + 96, w - 24, 22), sfLM);
         y += 140;
-        foreach (var pn in olPinned) y = OlDrawPost(g, x, y, w, pn, true);
-        foreach (var pf in olFeed) y = OlDrawPost(g, x, y, w, pf, false);
-        if (olFeedNext > 0) { OlBtn(g, new Rectangle(x + w / 2 - 90, y, 180, 34), "Charger plus", delegate { OlLoadFeed(false); }, false); y += 46; }
-        else if (olFeed.Count == 0 && olPinned.Count == 0) { Txt(g, olFeedBusy ? "Chargement…" : "Aucune publication pour l'instant.", fN, cSub, new RectangleF(x, y, w, 40), sfCM); y += 50; }
+        {
+            string[] tn = { "Principal", "Épinglés", olSection != null && olPTab == 2 ? "Section #" + olSection : "Section" };
+            int px0 = x;
+            for (int ti = 0; ti < 3; ti++)
+            {
+                int pw = (int)g.MeasureString(tn[ti], fB).Width + 32;
+                var pr = new Rectangle(px0, y, pw, 32);
+                bool on = olPTab == ti;
+                using (var pp = RA(pr, 16))
+                {
+                    using (var pb = new SolidBrush(on ? Gold : Color.FromArgb(30, tint))) g.FillPath(pb, pp);
+                }
+                Txt(g, tn[ti], fB, on ? Color.FromArgb(40, 30, 0) : cText, pr, sfCM);
+                int tj = ti;
+                OlAdd(pr, delegate { if (olPTab != tj) OlSetPTab(tj); });
+                px0 += pw + 8;
+            }
+            y += 44;
+        }
+        if (olPTab == 2)
+        {
+            OlFld(g, new Rectangle(x, y, w, 36), 13, "Cherche une section : tape pour voir la plus proche (Entrée = ouvrir)", false);
+            y += 44;
+            int sx3 = x;
+            foreach (string sn in OlSecSuggest(OlVal(13)))
+            {
+                string lbl = "#" + sn;
+                int pw = (int)g.MeasureString(lbl, fS).Width + 18;
+                if (sx3 + pw > x + w) break;
+                var pr3 = new Rectangle(sx3, y, pw, 26);
+                bool cur = sn == olSection;
+                using (var pp3 = RA(pr3, 13)) using (var pb3 = new SolidBrush(cur ? Gold : Color.FromArgb(40, Gold))) g.FillPath(pb3, pp3);
+                Txt(g, lbl, fS, cur ? Color.FromArgb(40, 30, 0) : Gold, pr3, sfCM);
+                string pk3 = sn;
+                OlAdd(pr3, delegate { OlOpenSection(pk3); });
+                sx3 += pw + 6;
+            }
+            y += 38;
+            if (olSection == null) { Txt(g, "Aucune section pour l'instant : publie avec « # Section » pour en créer une.", fS, cSub, new RectangleF(x, y, w, 24), sfLM); y += 30; }
+        }
+        if (olPTab == 1) foreach (var pn in olPinned) y = OlDrawPost(g, x, y, w, pn, true);
+        else foreach (var pf in olFeed) y = OlDrawPost(g, x, y, w, pf, false);
+        if (olPTab == 1 && olPinned.Count == 0) { Txt(g, "Aucune publication épinglée.", fN, cSub, new RectangleF(x, y, w, 40), sfCM); y += 50; }
+        else if (olPTab != 1 && olFeedNext > 0) { OlBtn(g, new Rectangle(x + w / 2 - 90, y, 180, 34), "Charger plus", delegate { OlLoadFeed(false); }, false); y += 46; }
+        else if (olPTab != 1 && olFeed.Count == 0 && (olPTab != 2 || olSection != null)) { Txt(g, olFeedBusy ? "Chargement…" : "Aucune publication pour l'instant.", fN, cSub, new RectangleF(x, y, w, 40), sfCM); y += 50; }
         if (olOpenPost != 0)
         {
             // champ de commentaire fixé en bas de la zone
@@ -14873,9 +15163,15 @@ partial class Canvas
     // ================= amis et messages privés =================
     void OlLoadFriends()
     {
-        OlCall("GET", "/v1/friends", null, delegate (int sc, Dictionary<string, object> jo) { if (sc == 200) { olFriends = Js.A(jo, "friends"); olFollowing = Js.A(jo, "following"); olFollowers = Js.A(jo, "followers"); } Invalidate(); });
-        OlCall("GET", "/v1/follow/requests", null, delegate (int sc, Dictionary<string, object> jo) { if (sc == 200) olReqs = Js.A(jo, "requests"); Invalidate(); });
-        OlCall("GET", "/v1/dm", null, delegate (int sc, Dictionary<string, object> jo) { if (sc == 200) olChats = Js.A(jo, "chats"); Invalidate(); });
+        OlCall("GET", "/v1/social", null, delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc == 200)
+            {
+                olFriends = Js.A(jo, "friends"); olFollowing = Js.A(jo, "following"); olFollowers = Js.A(jo, "followers");
+                olReqs = Js.A(jo, "requests"); olChats = Js.A(jo, "chats");
+            }
+            Invalidate();
+        });
     }
 
     void OlSearch()
@@ -14950,6 +15246,9 @@ partial class Canvas
                 if (msg == null) continue;
                 long mid = Js.N(msg, "id");
                 if (mid > olLastId) olLastId = mid;
+                bool dup = false;
+                foreach (var ex in olMsgs) if (Js.N(ex, "id") == mid) { dup = true; break; }
+                if (dup) continue;
                 if (!Js.B(msg, "mine"))
                 {
                     string t = Js.S(msg, "text") ?? "";
@@ -14987,16 +15286,20 @@ partial class Canvas
             if (v.Risk >= 3) { OlReport(olPeer, text, v, "auto"); olDmMsg = "Message bloqué par Plume : contenu manifestement illégal. Un rapport a été envoyé."; return; }
             if (v.Risk == 2) OlReport(olPeer, text, v, "auto");
         }
+        if (olDmBusy) return;                 // un envoi est déjà en cours : on ignore les clics/Entrée répétés
+        olDmBusy = true;
         string peer = olPeer;
         string body = "{\"text\":" + Js.Q(text) + (media != null ? ",\"media\":" + Js.Q(media) : "") + "}";
+        if (text.Length > 0) { olF[7] = ""; if (tbMode == 10 && olFocus == 7) { tbText = ""; tbPos = 0; } }
         OlCall("POST", "/v1/dm/" + Uri.EscapeDataString(peer), body, delegate (int sc, Dictionary<string, object> jo)
         {
-            if (sc == 200)
+            olDmBusy = false;
+            if (sc == 200) { olDmMsg = null; OlFetchMsgs(); }
+            else
             {
-                olF[7] = ""; if (tbMode == 10 && olFocus == 7) { tbText = ""; tbPos = 0; }
-                olDmMsg = null; OlFetchMsgs();
+                olDmMsg = OlErr(sc, jo);
+                if (text.Length > 0 && string.IsNullOrEmpty(olF[7])) { olF[7] = text; if (tbMode == 10 && olFocus == 7) { tbText = text; tbPos = text.Length; } }
             }
-            else olDmMsg = OlErr(sc, jo);
             Invalidate();
         });
     }
@@ -15110,6 +15413,19 @@ partial class Canvas
                 y += 6;
             }
             Txt(g, "Conversations", fB, cSub, new RectangleF(left.X + 14, y, lw - 28, 20), sfLM); y += 24;
+            if (botRoom != null)
+            {
+                var pr = new Rectangle(left.X, y, lw, 46);
+                if (pr.Bottom > a.Y + 54 && pr.Y < a.Bottom)
+                {
+                    if (pr.Contains(PointToClient(Cursor.Position))) using (var hb2 = new SolidBrush(Color.FromArgb(18, tint))) g.FillRectangle(hb2, pr);
+                    DrawBotAv(g, new Rectangle(pr.X + 12, pr.Y + 5, 36, 36));
+                    Txt(g, botRoom.Label, fB, cText, new RectangleF(pr.X + 58, pr.Y + 4, lw - 70, 20), sfLM);
+                    Txt(g, botTyping ? "écrit…" : "Assistant local · parle-lui", fS, cSub, new RectangleF(pr.X + 58, pr.Y + 24, lw - 70, 18), sfLM);
+                    OlAdd(pr, delegate { OlSetSub(0); SelectRoom(botRoom); });
+                }
+                y += 46;
+            }
             foreach (object cx in olChats)
             {
                 string cp = Js.S(cx, "pseudo") ?? "?";
@@ -15397,25 +15713,45 @@ partial class Canvas
         int w = Math.Min(760, a.Width - 40), x = OlColX(a, w), y = a.Y + 16 - olSy;
         bool self = string.Equals(u, OlPseudo, StringComparison.OrdinalIgnoreCase);
         var hero = new Rectangle(x, y, w, 176);
+        int ty = y;
         OlCard(g, hero);
-        OlDrawAv(g, new Rectangle(x + 22, y + 22, 100, 100), u);
-        Txt(g, u, fT, cText, new RectangleF(x + 140, y + 18, w - 190, 32), sfLM);
+        {
+            var bnr = new Rectangle(x + 1, y + 1, w - 2, hero.Height - 2);
+            Image bi = olProfJ != null && Js.B(olProfJ, "has_banner") ? OlBannerOf(u) : null;
+            var stb = g.Save();
+            using (var hp = RA(hero, 12)) g.SetClip(hp, CombineMode.Intersect);
+            g.SetClip(bnr, CombineMode.Intersect);
+            if (bi != null)
+            {
+                float bs = Math.Max((float)bnr.Width / bi.Width, (float)bnr.Height / bi.Height);
+                float bw = bi.Width * bs, bh = bi.Height * bs;
+                g.DrawImage(bi, bnr.X + (bnr.Width - bw) / 2f, bnr.Y + (bnr.Height - bh) / 2f, bw, bh);
+            }
+            else using (var lb = new LinearGradientBrush(bnr, Color.FromArgb(26, 40, 100), Color.FromArgb(70, 52, 22), 0f)) g.FillRectangle(lb, bnr);
+            // fondu : la bannière s'efface vers le gris du menu en bas de la carte
+            var fz = new Rectangle(bnr.X, bnr.Y + bnr.Height / 3, bnr.Width, bnr.Height - bnr.Height / 3 + 1);
+            using (var fb = new LinearGradientBrush(fz, Color.FromArgb(0, cBar), Color.FromArgb(255, cBar), 90f)) g.FillRectangle(fb, fz);
+            g.Restore(stb);
+            if (string.Equals(u, OlPseudo, StringComparison.OrdinalIgnoreCase)) OlBtn(g, new Rectangle(x + w - 190, hero.Bottom - 38, 176, 28), "Changer la bannière", delegate { OlPickBanner(); }, false);
+        }
+        OlDrawAv(g, new Rectangle(x + 22, ty + 22, 100, 100), u);
+        Txt(g, u, fT, cText, new RectangleF(x + 140, ty + 18, w - 190, 32), sfLM);
         if (P == null)
         {
-            Txt(g, "Chargement du profil…", fS, cSub, new RectangleF(x + 140, y + 60, w - 160, 22), sfLM);
+            Txt(g, "Chargement du profil…", fS, cSub, new RectangleF(x + 140, ty + 60, w - 160, 22), sfLM);
             olMax = 0;
             return;
         }
-        OlBadge(g, Js.S(P, "badge"), x + 140 + Math.Min((int)g.MeasureString(u, fT).Width, w - 330) + 10, y + 26);
+        OlBadge(g, Js.S(P, "badge"), x + 140 + Math.Min((int)g.MeasureString(u, fT).Width, w - 330) + 10, ty + 26);
         string bio = Js.S(P, "bio") ?? "";
-        Txt(g, bio.Length > 0 ? bio : (self ? "Ajoute une description dans l'onglet Compte." : ""), fS, bio.Length > 0 ? cText : cSub, new RectangleF(x + 140, y + 54, w - 160, 36), sfLW);
+        Txt(g, bio.Length > 0 ? bio : (self ? "Ajoute une description dans l'onglet Compte." : ""), fS, bio.Length > 0 ? cText : cSub, new RectangleF(x + 140, ty + 54, w - 160, 36), sfLW);
         bool canSee = Js.B(P, "can_see_posts");
         string[] lab = { "publications", "abonnés", "abonnements" };
         long[] val = { Js.N(P, "posts"), Js.N(P, "followers"), Js.N(P, "following") };
         string[] kinds = { null, "followers", "following" };
         for (int i = 0; i < 3; i++)
         {
-            var sr = new Rectangle(x + 140 + i * 118, y + 96, 112, 44);
+            var sr = new Rectangle(x + 140 + i * 118, ty + 96, 112, 44);
             bool act = kinds[i] != null && olProfKind == kinds[i];
             if (act) using (var pp = RA(sr, 8)) using (var bb = new SolidBrush(Color.FromArgb(36, Gold))) g.FillPath(bb, pp);
             Txt(g, val[i].ToString(), fT, act ? Gold : cText, new RectangleF(sr.X + 4, sr.Y, sr.Width - 8, 24), sfLM);
@@ -15425,7 +15761,7 @@ partial class Canvas
         // boutons
         string rel = Js.S(P, "relation");
         bool pub = Js.S(P, "privacy") == "public";
-        int by = y + 142, bx = x + 140;
+        int by = ty + 142, bx = x + 140;
         if (self) OlBtn(g, new Rectangle(bx, by, 170, 28), "Modifier mon profil", delegate { OlSetSub(3); }, true);
         else
         {
@@ -15436,7 +15772,7 @@ partial class Canvas
             OlBtn(g, new Rectangle(bx, by, 90, 28), "Bloquer", delegate { OlProfRel("block"); }, false);
         }
         string statusTxt = Js.B(P, "online") ? "en ligne" : null;
-        if (statusTxt != null) Txt(g, statusTxt, fS, Color.FromArgb(120, 200, 140), new RectangleF(x + w - 110, y + 22, 96, 18), sfRM);
+        if (statusTxt != null) Txt(g, statusTxt, fS, Color.FromArgb(120, 200, 140), new RectangleF(x + w - 110, ty + 22, 96, 18), sfRM);
         int used = 0;
         DevProfile(g, hero, u, ref used);
         y += 176 + used + 12;
@@ -15503,6 +15839,93 @@ partial class Canvas
             if (lastN != null) { Txt(g, "Dernier jeu lancé : " + lastN + " (" + OlAgo(lastAt) + ")", fS, cSub, new RectangleF(x + 4, y, w, 20), sfLM); y += 28; }
         }
         olMax = Math.Max(0, y + olSy - a.Bottom + 20);
+    }
+
+
+    Dictionary<string, Image> olBn = new Dictionary<string, Image>();
+
+    Image OlBannerOf(string pseudo)
+    {
+        if (string.IsNullOrEmpty(pseudo)) return null;
+        string key = pseudo.ToLowerInvariant();
+        Image im;
+        if (olBn.TryGetValue(key, out im)) return im;
+        if (OlLogged && !olTried.ContainsKey("bn:" + key))
+        {
+            olTried["bn:" + key] = true;
+            string kk = key;
+            OlRaw("GET", "/v1/banner/" + Uri.EscapeDataString(pseudo), null, null, null, delegate (int sc, byte[] bytes)
+            {
+                if (sc == 200 && bytes != null)
+                    try { using (var ms = new MemoryStream(bytes)) using (var src = Image.FromStream(ms)) olBn[kk] = new Bitmap(src); } catch { }
+                Invalidate();
+            });
+        }
+        return null;
+    }
+
+    void OlPickBanner()
+    {
+        string path;
+        using (var d = new OpenFileDialog())
+        {
+            d.Title = "Choisis ta bannière de profil";
+            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
+            if (d.ShowDialog() != DialogResult.OK) return;
+            path = d.FileName;
+        }
+        try
+        {
+            byte[] jpg = null;
+            ImageCodecInfo codec = null;
+            foreach (var cd in ImageCodecInfo.GetImageEncoders()) if (cd.MimeType == "image/jpeg") codec = cd;
+            using (var src = Image.FromFile(path))
+            {
+                for (int attempt = 0; attempt < 4 && codec != null; attempt++)
+                {
+                    int bw = 720 - attempt * 120, bh = 180 - attempt * 30;
+                    using (var bm = new Bitmap(bw, bh))
+                    {
+                        using (var gg = Graphics.FromImage(bm))
+                        {
+                            gg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            float s = Math.Max((float)bw / src.Width, (float)bh / src.Height);
+                            float w2 = src.Width * s, h2 = src.Height * s;
+                            gg.DrawImage(src, (bw - w2) / 2f, (bh - h2) / 2f, w2, h2);
+                        }
+                        using (var ms = new MemoryStream())
+                        {
+                            using (var ep = new EncoderParameters(1))
+                            {
+                                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, attempt == 0 ? 72L : 55L);
+                                bm.Save(ms, codec, ep);
+                            }
+                            if (ms.Length <= 95000) { jpg = ms.ToArray(); break; }
+                        }
+                    }
+                }
+            }
+            if (jpg == null) { olMsg = "Bannière trop lourde."; return; }
+            OlRaw("PUT", "/v1/banner", jpg, "image/jpeg", null, delegate (int sc, byte[] bytes)
+            {
+                if (sc == 200) { olBn.Remove(OlPseudo.ToLowerInvariant()); olTried.Remove("bn:" + OlPseudo.ToLowerInvariant()); olProfJ = null; OlLoadProfile(); }
+                else if (sc == 429) olMsg = "3 changements de bannière par jour maximum.";
+                else olMsg = "Bannière refusée (code " + sc + ").";
+                Invalidate();
+            });
+        }
+        catch { olMsg = "Image illisible."; }
+    }
+
+    void OlOpenLink(string url)
+    {
+        try
+        {
+            Uri u;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out u) || (u.Scheme != "http" && u.Scheme != "https")) return;
+            if (MessageBox.Show("Ouvrir ce lien dans ton navigateur ?\n\n" + url, "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Process.Start(u.AbsoluteUri);
+        }
+        catch { }
     }
 
     void OlOpenMedia(string key)
