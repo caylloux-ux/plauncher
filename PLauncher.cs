@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("PLauncher")]
 [assembly: AssemblyDescription("Launcher de jeux et d'applications")]
 [assembly: AssemblyCopyright("PLauncher")]
-[assembly: AssemblyVersion("0.2.9.0")]
-[assembly: AssemblyFileVersion("0.2.9.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
 
 class App
 {
@@ -3245,7 +3245,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.2.9";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.3.0";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -13952,7 +13952,7 @@ partial class Canvas
     List<object> olCmts = new List<object>();
     byte[] olPostImg; string olPostImgName;
     // amis / messages
-    string olProfU, olProfKind, olMyBadge, olPeerBadge; Dictionary<string, object> olProfJ; List<string> olProfList = new List<string>(); int olStatsAt, olTickN, olProxyMode; bool olDmBusy; long olEditId;
+    string olProfU, olProfKind, olMyBadge, olPeerBadge, olPeerCs; Dictionary<string, object> olProfJ; List<string> olProfList = new List<string>(); int olStatsAt, olTickN, olProxyMode; bool olDmBusy; long olEditId;
     int olPTab, olFeedGen; string olSection, olSecTop; int olSecAt; List<KeyValuePair<string, long>> olSecList = new List<KeyValuePair<string, long>>();
     List<object> olFollowing = new List<object>(), olFollowers = new List<object>(), olFriends = new List<object>(), olReqs = new List<object>(), olChats = new List<object>(), olSearchRes;
     string olPeer; long olLastId;
@@ -14077,6 +14077,7 @@ partial class Canvas
         if (!OlOn) { if (cb != null) cb(0, null); return; }
         string tok = OlLogged ? olAccs[olCur].Token : null;
         string url = olUrl.TrimEnd('/') + path;
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) { if (cb != null) cb(0, null); return; }   // jamais de connexion non chiffrée
         System.Threading.ThreadPool.QueueUserWorkItem(delegate
         {
             int status = 0; byte[] data = null;
@@ -14091,6 +14092,7 @@ partial class Canvas
                     try { var sp = System.Net.WebRequest.GetSystemWebProxy(); var uu = new Uri(url); olProxyMode = (sp.IsBypassed(uu) || sp.GetProxy(uu) == uu) ? 1 : 2; } catch { olProxyMode = 2; }
                 }
                 if (olProxyMode == 1) rq.Proxy = null;
+                rq.AllowAutoRedirect = false;   // le jeton n'est jamais renvoyé vers une autre adresse
                 rq.Method = method; rq.Timeout = 20000; rq.ReadWriteTimeout = 30000; rq.UserAgent = "PLauncher/" + Ver;
                 rq.Headers["X-PL-Proto"] = "2";
                 if (tok != null) rq.Headers["Authorization"] = "Bearer " + tok;
@@ -14140,6 +14142,12 @@ partial class Canvas
         string c = Js.S(jo, "error") ?? ("erreur " + sc);
         switch (c)
         {
+            case "not_enough": return "Pas assez de points.";
+            case "need_post": return "Publie au moins un post pour débloquer ça.";
+            case "owned": return "Tu possèdes déjà cet objet.";
+            case "not_owned": return "Achète-le d'abord dans la boutique.";
+            case "invite_max": return "Quête d'invitation déjà terminée 3 fois.";
+            case "slow_down": return "Trop de requêtes, patiente quelques secondes.";
             case "bad_credentials": return "Pseudo ou mot de passe incorrect.";
             case "banned": return "Ce compte est banni de l'Online.";
             case "pseudo_taken": return "Ce pseudo est déjà utilisé.";
@@ -14225,6 +14233,7 @@ partial class Canvas
     {
         if (tbMode == 10) olF[olFocus] = tbText;
         if (OlOn && !OlLogged) s = 3;
+        if (s == 3 && OlLogged && !olAdding) { s = 5; olProfU = OlPseudo; }      // « Compte » est fusionné dans « Profil »
         if (s == 5 && olProfU == null) olProfU = OlPseudo;
         if (s != olSub) UiSlideStart(1);
         olSub = s; olSy = 0; olOpenPost = 0; olGifStrip = false;
@@ -14241,6 +14250,7 @@ partial class Canvas
         else if (olSub == 4) { OlLoadHeld(); }
         else if (olSub == 3) { OlRefreshMe(); }
         else if (olSub == 5) { OlLoadProfile(); }
+        else if (olSub == 6) { OlLoadShop(); }
     }
 
     void OlChips(Graphics g)
@@ -14253,7 +14263,7 @@ partial class Canvas
             list.Add(new KeyValuePair<int, string>(2, "Messages"));
             list.Add(new KeyValuePair<int, string>(1, "Publications"));
             list.Add(new KeyValuePair<int, string>(5, "Profil"));
-            list.Add(new KeyValuePair<int, string>(3, "Compte"));
+            list.Add(new KeyValuePair<int, string>(6, "Boutique"));
             if (olRole == "supporter") list.Add(new KeyValuePair<int, string>(4, "Validation"));
             DevChips(list);
         }
@@ -14489,6 +14499,7 @@ partial class Canvas
         else if (olSub == 2) DrawOlFriends(g, a);
         else if (olSub == 4) DrawOlHeld(g, a);
         else if (olSub == 5) DrawOlProfile(g, a);
+        else if (olSub == 6) DrawOlShop(g, a);
         g.Restore(st);
     }
 
@@ -14649,6 +14660,39 @@ partial class Canvas
         });
     }
 
+    // réglages du compte (photo, confidentialité, description, comptes de l'appareil, zone sensible) : affichés en bas de « Profil »
+    int OlAcctTools(Graphics g, int x, int y, int w)
+    {
+        string priv = olMe != null ? Js.S(olMe, "privacy") : null;
+        Txt(g, "Photo et confidentialité", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 28;
+        OlBtn(g, new Rectangle(x, y, 150, 32), "Changer la photo", delegate { OlPickAvatar(); }, false);
+        OlBtn(g, new Rectangle(x + 158, y, 100, 32), "Privé", delegate { OlPatch("{\"privacy\":\"private\"}"); }, priv != "public");
+        OlBtn(g, new Rectangle(x + 264, y, 100, 32), "Public", delegate { OlPatch("{\"privacy\":\"public\"}"); }, priv == "public");
+        y += 48;
+        if (olMe != null && olF[3] == null) olF[3] = Js.S(olMe, "bio") ?? "";
+        Txt(g, "Description", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 26;
+        OlFld(g, new Rectangle(x, y, w - 130, 36), 3, "Quelques mots sur toi", false);
+        OlBtn(g, new Rectangle(x + w - 122, y, 122, 36), "Enregistrer", delegate { OlSaveBio(); }, true); y += 52;
+        Txt(g, "Comptes sur cet appareil", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 28;
+        for (int i = 0; i < olAccs.Count; i++)
+        {
+            int ii = i;
+            OlBtn(g, new Rectangle(x, y, w - 130, 32), olAccs[i].Pseudo + (i == olCur ? "  (actif)" : ""), delegate { OlSwitch(ii); }, i == olCur);
+            y += 38;
+        }
+        OlBtn(g, new Rectangle(x, y, 200, 34), "Ajouter un compte", delegate { olAdding = true; olMsg = null; olF[0] = ""; olF[1] = ""; }, false);
+        Txt(g, "Plus d'un compte demande l'accord de l'administrateur.", fS, cSub, new RectangleF(x + 208, y, w - 208, 34), sfLM);
+        y += 52;
+        if (olMsg != null) { Txt(g, olMsg, fN, Gold, new RectangleF(x, y, w, 24), sfLM); y += 30; }
+        if (olRecovery != null) y = OlRecoveryBox(g, x, y, w);
+        Txt(g, "Zone sensible", fB, cSub, new RectangleF(x, y, w, 22), sfLM); y += 26;
+        OlFld(g, new Rectangle(x, y, w - 270, 36), 1, "Mot de passe (pour supprimer le compte)", true);
+        OlBtn(g, new Rectangle(x + w - 262, y, 130, 36), "Se déconnecter", delegate { OlLogout(); }, false);
+        OlBtn(g, new Rectangle(x + w - 126, y, 126, 36), "Supprimer", delegate { OlDeleteAccount(); }, false);
+        y += 56;
+        return y;
+    }
+
     void DrawOlAccount(Graphics g, Rectangle a)
     {
         int w = Math.Min(560, a.Width - 40), x = OlColX(a, w), y = a.Y + 20 - olSy;
@@ -14680,42 +14724,8 @@ partial class Canvas
             olMax = Math.Max(0, y + olSy - a.Bottom + 24);
             return;
         }
-        // connecté
-        var card = new Rectangle(x, y, w, 170);
-        OlCard(g, card);
-        OlDrawAv(g, new Rectangle(x + 18, y + 18, 84, 84), OlPseudo);
-        Txt(g, OlPseudo, fT, cText, new RectangleF(x + 116, y + 16, w - 130, 30), sfLM);
-        string badge = olAdmin ? "Administrateur" : (olRole == "supporter" ? "Supporteur" : null);
-        if (badge != null) Txt(g, badge, fB, Gold, new RectangleF(x + 116, y + 46, w - 130, 22), sfLM);
-        string priv = olMe != null ? Js.S(olMe, "privacy") : null;
-        string cnt = olMe == null ? "…" : Js.N(olMe, "followers") + " abonnés   ·   " + Js.N(olMe, "following") + " abonnements   ·   " + Js.N(olMe, "posts") + " publications";
-        Txt(g, cnt, fN, cSub, new RectangleF(x + 116, y + 74, w - 130, 22), sfLM);
-        Txt(g, "Compte " + (priv == "public" ? "public" : "privé"), fS, cSub, new RectangleF(x + 116, y + 98, w - 130, 20), sfLM);
-        OlBtn(g, new Rectangle(x + 18, y + 120, 130, 32), "Changer la photo", delegate { OlPickAvatar(); }, false);
-        OlBtn(g, new Rectangle(x + 156, y + 120, 100, 32), "Privé", delegate { OlPatch("{\"privacy\":\"private\"}"); }, priv != "public");
-        OlBtn(g, new Rectangle(x + 262, y + 120, 100, 32), "Public", delegate { OlPatch("{\"privacy\":\"public\"}"); }, priv == "public");
-        y += 186;
-        if (olMe != null && olF[3] == null) olF[3] = Js.S(olMe, "bio") ?? "";
-        Txt(g, "Description", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 26;
-        OlFld(g, new Rectangle(x, y, w - 130, 36), 3, "Quelques mots sur toi", false);
-        OlBtn(g, new Rectangle(x + w - 122, y, 122, 36), "Enregistrer", delegate { OlSaveBio(); }, true); y += 52;
-        Txt(g, "Comptes sur cet appareil", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 28;
-        for (int i = 0; i < olAccs.Count; i++)
-        {
-            int ii = i;
-            OlBtn(g, new Rectangle(x, y, w - 130, 32), olAccs[i].Pseudo + (i == olCur ? "  (actif)" : ""), delegate { OlSwitch(ii); }, i == olCur);
-            y += 38;
-        }
-        OlBtn(g, new Rectangle(x, y, 200, 34), "Ajouter un compte", delegate { olAdding = true; olMsg = null; olF[0] = ""; olF[1] = ""; }, false);
-        Txt(g, "Plus d'un compte demande l'accord de l'administrateur.", fS, cSub, new RectangleF(x + 208, y, w - 208, 34), sfLM);
-        y += 52;
-        if (olMsg != null) { Txt(g, olMsg, fN, Gold, new RectangleF(x, y, w, 24), sfLM); y += 30; }
-        if (olRecovery != null) y = OlRecoveryBox(g, x, y, w);
-        Txt(g, "Zone sensible", fB, cSub, new RectangleF(x, y, w, 22), sfLM); y += 26;
-        OlFld(g, new Rectangle(x, y, w - 270, 36), 1, "Mot de passe (pour supprimer le compte)", true);
-        OlBtn(g, new Rectangle(x + w - 262, y, 130, 36), "Se déconnecter", delegate { OlLogout(); }, false);
-        OlBtn(g, new Rectangle(x + w - 126, y, 126, 36), "Supprimer", delegate { OlDeleteAccount(); }, false);
-        y += 56;
+        // connecté : tout est dans « Profil »
+        y = OlAcctTools(g, x, y, w);
         olMax = Math.Max(0, y + olSy - a.Bottom + 24);
     }
 
@@ -15069,11 +15079,18 @@ partial class Canvas
         {
             OlCard(g, card);
             var avr = new Rectangle(x + 14, y + 10, 36, 36);
-            OlDrawAv(g, avr, ps);
+            string pcs2 = Js.S(p, "cs");
+            OlDrawAvC(g, avr, ps, pcs2);
             string pp = ps;
             OlAdd(avr, delegate { OlOpenProfile(pp); });
-            Txt(g, ps, fB, cText, new RectangleF(x + 60, y + 10, w - 200, 20), sfLM);
-            OlBadge(g, Js.S(p, "badge"), x + 60 + (int)g.MeasureString(ps, fB).Width + 8, y + 12);
+            if (CosmGet(pcs2, "text") >= 0) CosmText(g, ps, fB, CosmGet(pcs2, "text"), new RectangleF(x + 60, y + 10, w - 200, 20), sfLM);
+            else Txt(g, ps, fB, cText, new RectangleF(x + 60, y + 10, w - 200, 20), sfLM);
+            {
+                int bx2 = x + 60 + (int)g.MeasureString(ps, fB).Width + 8;
+                string pb2 = Js.S(p, "badge");
+                OlBadge(g, pb2, bx2, y + 12);
+                OlTitlePill(g, pcs2, bx2 + (pb2 != null ? OlBadgeW(g, pb2) : 0), y + 11);
+            }
             string agoT = OlAgo(Js.N(p, "created_at"));
             Txt(g, agoT, fS, cSub, new RectangleF(x + 60, y + 29, w - 200, 18), sfLM);
             string psec = Js.S(p, "section");
@@ -15362,7 +15379,7 @@ partial class Canvas
         {
             if (peer != olPeer) return;
             if (sc != 200) { if (sc == 404) olDmMsg = "Utilisateur introuvable."; Invalidate(); return; }
-            olCanSend = Js.B(jo, "can_send"); olPeerBadge = Js.S(jo, "peer_badge"); olMyBadge = Js.S(jo, "my_badge");
+            olCanSend = Js.B(jo, "can_send"); olPeerBadge = Js.S(jo, "peer_badge"); olMyBadge = Js.S(jo, "my_badge"); olPeerCs = Js.S(jo, "peer_cosm");
             bool added = false;
             foreach (object mx in Js.A(jo, "msgs"))
             {
@@ -15601,8 +15618,10 @@ partial class Canvas
         int x = a.X + 16, w = a.Width - 32;
         var hd = new Rectangle(x, a.Y + 12, w, 104);
         OlCard(g, hd);
-        OlDrawAv(g, new Rectangle(x + 14, hd.Y + 14, 64, 64), olPeer);
-        Txt(g, olPeer, fT, cText, new RectangleF(x + 90, hd.Y + 8, w - 110, 28), sfLM);
+        string dcs = P != null ? Js.S(P, "cosm") : olPeerCs;
+        OlDrawAvC(g, new Rectangle(x + 14, hd.Y + 14, 64, 64), olPeer, dcs);
+        if (CosmGet(dcs, "text") >= 0) CosmText(g, olPeer, fT, CosmGet(dcs, "text"), new RectangleF(x + 90, hd.Y + 8, w - 110, 28), sfLM);
+        else Txt(g, olPeer, fT, cText, new RectangleF(x + 90, hd.Y + 8, w - 110, 28), sfLM);
         string ppn = olPeer;
         OlAdd(new Rectangle(x + 14, hd.Y + 8, 240, 62), delegate { OlOpenProfile(ppn); });
         OlBadge(g, olPeerBadge, x + 90 + (int)g.MeasureString(olPeer, fT).Width + 8, hd.Y + 14);
@@ -15658,6 +15677,7 @@ partial class Canvas
             int bx = mine ? conv.Right - bw - 4 : conv.X + 4;
             var br = new Rectangle(bx, yy, bw, hs[i] - 6);
             using (var p = RA(br, 10)) using (var b = new SolidBrush(mine ? Gold : cBub)) g.FillPath(b, p);
+            { int bt = CosmGet(mine ? OlOwnCs : olPeerCs, "bubble"); if (bt >= 0) CosmFrame(g, br, 10, bt, 2.5f); }
             string btag = mine ? olMyBadge : olPeerBadge;
             if (btag != null) { if (mine) OlBadge(g, btag, br.X - OlBadgeW(g, btag), yy + 2); else OlBadge(g, btag, br.Right + 6, yy + 2); }
             int cy = yy + 4;
@@ -15760,6 +15780,7 @@ partial class Canvas
     {
         if (!OlLogged || !OlOn || (olStatsAt != 0 && Environment.TickCount - olStatsAt < 150000)) { if (done != null) done(); return; }
         olStatsAt = Environment.TickCount; if (olStatsAt == 0) olStatsAt = 1;
+        bool wantIc = CosmGet(OlOwnCs, "gicons") == 1;
         var gl = new List<App>();
         foreach (var ap in apps) if (ap.PlaySec > 0) gl.Add(ap);
         gl.Sort(delegate (App x, App y) { return y.PlaySec.CompareTo(x.PlaySec); });
@@ -15773,7 +15794,9 @@ partial class Canvas
             if (n >= 30) break;
             long last = ap.LastRun > 0 ? (ap.LastRun - 621355968000000000L) / 10000L : 0;
             if (n > 0) sb.Append(',');
-            sb.Append("{\"n\":").Append(Js.Q(ap.Label)).Append(",\"m\":").Append(ap.PlaySec / 60).Append(",\"l\":").Append(last).Append('}');
+            sb.Append("{\"n\":").Append(Js.Q(ap.Label)).Append(",\"m\":").Append(ap.PlaySec / 60).Append(",\"l\":").Append(last);
+            if (n < 3 && wantIc) { string icb = AppIconB64(ap); if (icb != null) sb.Append(",\"ic\":").Append(Js.Q(icb)); }
+            sb.Append('}');
             n++;
         }
         sb.Append("]}");
@@ -15876,15 +15899,23 @@ partial class Canvas
                 }
             }
         }
-        OlDrawAv(g, new Rectangle(x + 22, ty + 22, 100, 100), u);
-        Txt(g, u, fT, hc, new RectangleF(x + 140, ty + 18, w - 190, 32), sfLM);
+        string pcs = P != null ? Js.S(P, "cosm") : null;
+        OlDrawAvC(g, new Rectangle(x + 22, ty + 22, 100, 100), u, pcs);
+        if (CosmGet(pcs, "card") >= 0) CosmFrame(g, hero, 8, CosmGet(pcs, "card"), 3.5f);
+        if (CosmGet(pcs, "text") >= 0) CosmText(g, u, fT, CosmGet(pcs, "text"), new RectangleF(x + 140, ty + 18, w - 190, 32), sfLM);
+        else Txt(g, u, fT, hc, new RectangleF(x + 140, ty + 18, w - 190, 32), sfLM);
         if (P == null)
         {
             Txt(g, "Chargement du profil…", fS, hs, new RectangleF(x + 140, ty + 60, w - 160, 22), sfLM);
             olMax = 0;
             return;
         }
-        OlBadge(g, Js.S(P, "badge"), x + 140 + Math.Min((int)g.MeasureString(u, fT).Width, w - 330) + 10, ty + 26);
+        {
+            int bxp = x + 140 + Math.Min((int)g.MeasureString(u, fT).Width, w - 330) + 10;
+            string pbd = Js.S(P, "badge");
+            OlBadge(g, pbd, bxp, ty + 26);
+            OlTitlePill(g, pcs, bxp + (pbd != null ? OlBadgeW(g, pbd) : 0), ty + 28);
+        }
         string bio = Js.S(P, "bio") ?? "";
         Txt(g, bio.Length > 0 ? bio : (self ? "Ajoute une description dans l'onglet Compte." : ""), fS, bio.Length > 0 ? hc : hs, new RectangleF(x + 140, ty + 54, w - 160, 36), sfLW);
         bool canSee = Js.B(P, "can_see_posts");
@@ -15963,13 +15994,24 @@ partial class Canvas
             for (int i = 0; i < top; i++)
             {
                 int ry = sc.Y + 78 + i * 58;
+                string gic = Js.S(games[i], "ic");
+                bool gi = CosmGet(pcs, "gicons") == 1 && !string.IsNullOrEmpty(gic);
+                int tx = gi ? 106 : 58;
+                if (gi)
+                {
+                    Image gim = OlIcImg(gic);
+                    var gir = new Rectangle(sc.X + 58, ry - 4, 40, 40);
+                    using (var gp0 = RA(gir, 8)) using (var gb0 = new SolidBrush(Color.FromArgb(40, 0, 0, 0))) g.FillPath(gb0, gp0);
+                    if (gim != null) g.DrawImage(gim, gir.X + 2, gir.Y + 2, 36, 36);
+                    if (CosmGet(pcs, "iconf") >= 0) CosmFrame(g, gir, 8, CosmGet(pcs, "iconf"), 2.5f);
+                }
                 var mr = new Rectangle(sc.X + 18, ry + 4, 30, 30);
                 using (var b = new SolidBrush(medal[i])) g.FillEllipse(b, mr);
                 Txt(g, (i + 1).ToString(), fB, Color.FromArgb(40, 30, 0), mr, sfCM);
                 long mm = Js.N(games[i], "m");
-                Txt(g, Js.S(games[i], "n") ?? "?", fB, cText, new RectangleF(sc.X + 58, ry, sc.Width - 190, 20), sfLM);
+                Txt(g, Js.S(games[i], "n") ?? "?", fB, cText, new RectangleF(sc.X + tx, ry, sc.Width - tx - 132, 20), sfLM);
                 Txt(g, OlDur(mm), fS, Gold, new RectangleF(sc.Right - 126, ry, 108, 20), sfRM);
-                var bar = new Rectangle(sc.X + 58, ry + 28, sc.Width - 76, 6);
+                var bar = new Rectangle(sc.X + tx, ry + 28, sc.Width - tx - 18, 6);
                 using (var pb = RA(bar, 3)) using (var bb = new SolidBrush(Color.FromArgb(40, tint))) g.FillPath(bb, pb);
                 var fill = new Rectangle(bar.X, bar.Y, Math.Max(6, (int)(bar.Width * (double)mm / best)), bar.Height);
                 using (var pb = RA(fill, 3)) using (var bb = new SolidBrush(medal[i])) g.FillPath(bb, pb);
@@ -15979,6 +16021,12 @@ partial class Canvas
             long lastAt = 0; string lastN = null;
             foreach (object gx in games) { long l = Js.N(gx, "l"); if (l > lastAt) { lastAt = l; lastN = Js.S(gx, "n"); } }
             if (lastN != null) { Txt(g, "Dernier jeu lancé : " + lastN + " (" + OlAgo(lastAt) + ")", fS, cSub, new RectangleF(x + 4, y, w, 20), sfLM); y += 28; }
+        }
+        if (self)
+        {
+            y += 8;
+            Txt(g, "Réglages du compte", fT, cText, new RectangleF(x, y, w, 28), sfLM); y += 36;
+            y = OlAcctTools(g, x, y, Math.Min(w, 560));
         }
         olMax = Math.Max(0, y + olSy - a.Bottom + 20);
     }
@@ -16216,5 +16264,448 @@ static class Program
         f.Controls.Add(c);
         Application.Run(f);
         GC.KeepAlive(mx);
+    }
+}
+
+// ======================= cosmétiques et boutique =======================
+partial class Canvas
+{
+    static readonly string[] CosmTierName = { "Bronze", "Argent", "Platine", "Jade", "Or", "Galactique", "Galactique Red", "Galactique White", "Starlight", "Starlight Galactic" };
+    static readonly string[] CosmTitleName = { "Curieux", "Joueur", "Explorateur", "Collectionneur", "Stratège", "Noctambule", "Légende", "Maître des sections" };
+    static readonly Color[] CosmC1 = {
+        Color.FromArgb(214, 140, 70), Color.FromArgb(214, 220, 230), Color.FromArgb(232, 240, 246), Color.FromArgb(80, 210, 160), Color.FromArgb(250, 214, 90),
+        Color.FromArgb(150, 90, 255), Color.FromArgb(255, 80, 100), Color.FromArgb(255, 255, 255), Color.FromArgb(40, 50, 130), Color.FromArgb(130, 70, 255) };
+    static readonly Color[] CosmC2 = {
+        Color.FromArgb(130, 76, 30), Color.FromArgb(120, 128, 145), Color.FromArgb(140, 175, 200), Color.FromArgb(16, 110, 84), Color.FromArgb(176, 124, 16),
+        Color.FromArgb(50, 130, 255), Color.FromArgb(130, 20, 130), Color.FromArgb(150, 175, 255), Color.FromArgb(150, 110, 230), Color.FromArgb(60, 220, 255) };
+    static readonly Color[] CosmCM = {
+        Color.FromArgb(176, 108, 48), Color.FromArgb(170, 176, 190), Color.FromArgb(190, 210, 225), Color.FromArgb(46, 160, 120), Color.FromArgb(222, 170, 40),
+        Color.FromArgb(210, 90, 230), Color.FromArgb(220, 50, 70), Color.FromArgb(205, 218, 255), Color.FromArgb(80, 70, 190), Color.FromArgb(80, 130, 255) };
+
+    // valeur d'un emplacement dans la chaîne « ring=2;text=5 » ; -1 si absent
+    static int CosmGet(string cs, string key)
+    {
+        if (string.IsNullOrEmpty(cs)) return -1;
+        foreach (string part in cs.Split(';'))
+        {
+            int e = part.IndexOf('=');
+            if (e > 0 && part.Substring(0, e) == key) { int v; if (int.TryParse(part.Substring(e + 1), out v)) return v; }
+        }
+        return -1;
+    }
+
+    string OlOwnCs { get { return olMe != null ? Js.S(olMe, "cosm") : null; } }
+
+    LinearGradientBrush CosmBrush(int t, RectangleF r, float ang)
+    {
+        if (r.Width < 2f) r.Width = 2f;
+        if (r.Height < 2f) r.Height = 2f;
+        var br = new LinearGradientBrush(r, CosmC1[t], CosmC2[t], ang);
+        if (t >= 5)
+        {
+            var cb = new ColorBlend(3);
+            cb.Colors = new Color[] { CosmC1[t], CosmCM[t], CosmC2[t] };
+            cb.Positions = new float[] { 0f, 0.5f, 1f };
+            br.InterpolationColors = cb;
+        }
+        return br;
+    }
+
+    // petites étoiles scintillantes le long d'un cadre rectangulaire ou d'un anneau (positions fixes pour un même cadre)
+    void CosmSparkles(Graphics g, RectangleF r, bool ellipse, int n, int seed, int alpha)
+    {
+        var rnd = new Random(seed);
+        for (int i = 0; i < n; i++)
+        {
+            double u = rnd.NextDouble();
+            float px, py;
+            if (ellipse)
+            {
+                double a = u * Math.PI * 2;
+                px = r.X + r.Width / 2f + (float)Math.Cos(a) * r.Width / 2f;
+                py = r.Y + r.Height / 2f + (float)Math.Sin(a) * r.Height / 2f;
+            }
+            else
+            {
+                double per = 2.0 * (r.Width + r.Height), d = u * per;
+                if (d < r.Width) { px = r.X + (float)d; py = r.Y; }
+                else if (d < r.Width + r.Height) { px = r.Right; py = r.Y + (float)(d - r.Width); }
+                else if (d < 2 * r.Width + r.Height) { px = r.Right - (float)(d - r.Width - r.Height); py = r.Bottom; }
+                else { px = r.X; py = r.Bottom - (float)(d - 2 * r.Width - r.Height); }
+            }
+            float s = 1.5f + (float)rnd.NextDouble() * 2.2f;
+            using (var p = new Pen(Color.FromArgb(alpha, 255, 255, 255), 1f))
+            {
+                g.DrawLine(p, px - s, py, px + s, py);
+                g.DrawLine(p, px, py - s, px, py + s);
+            }
+            using (var b = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255))) g.FillEllipse(b, px - 1f, py - 1f, 2f, 2f);
+        }
+    }
+
+    // cadre arrondi aux couleurs d'un niveau (bronze ... starlight galactic) ; starlight = relief + étoiles
+    void CosmFrame(Graphics g, Rectangle r, int rad, int t, float th)
+    {
+        if (t < 0 || t > 9) return;
+        var rr = new RectangleF(r.X + th / 2f, r.Y + th / 2f, r.Width - th, r.Height - th);
+        using (var gp = RA(Rectangle.Round(rr), rad))
+        {
+            if (t >= 8)
+            {
+                using (var pd = new Pen(Color.FromArgb(120, 0, 0, 0), th + 1f))
+                {
+                    var st0 = g.Save(); g.TranslateTransform(1.2f, 1.2f); g.DrawPath(pd, gp); g.Restore(st0);
+                }
+            }
+            using (var br = CosmBrush(t, rr, 45f))
+            using (var pen = new Pen(br, th)) g.DrawPath(pen, gp);
+            if (t >= 8)
+            {
+                var o = new Rectangle(r.X, r.Y, Math.Max(2, r.Width - 1), Math.Max(2, r.Height - 1));
+                using (var gh = RA(o, rad)) using (var ph = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(ph, gh);
+                var o2 = new Rectangle(r.X + (int)th, r.Y + (int)th, Math.Max(2, r.Width - 2 * (int)th), Math.Max(2, r.Height - 2 * (int)th));
+                using (var gi = RA(o2, Math.Max(1, rad - 2))) using (var pi = new Pen(Color.FromArgb(110, 0, 0, 0), 1f)) g.DrawPath(pi, gi);
+                CosmSparkles(g, rr, false, t == 9 ? 22 : 14, r.Width * 7 + r.Height, 210);
+            }
+            else if (t >= 5) CosmSparkles(g, rr, false, 5, r.Width * 7 + r.Height, 160);
+        }
+    }
+
+    // anneau autour d'une photo ronde
+    void CosmRing(Graphics g, Rectangle r, int t, float th)
+    {
+        if (t < 0 || t > 9) return;
+        var rr = new RectangleF(r.X - th / 2f - 1f, r.Y - th / 2f - 1f, r.Width + th + 2f, r.Height + th + 2f);
+        if (t >= 8) using (var pd = new Pen(Color.FromArgb(110, 0, 0, 0), th + 1f)) g.DrawEllipse(pd, rr.X + 1.2f, rr.Y + 1.2f, rr.Width, rr.Height);
+        using (var br = CosmBrush(t, rr, 45f)) using (var pen = new Pen(br, th)) g.DrawEllipse(pen, rr);
+        if (t >= 8)
+        {
+            using (var ph = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawEllipse(ph, rr.X - th / 2f, rr.Y - th / 2f, rr.Width + th, rr.Height + th);
+            CosmSparkles(g, rr, true, t == 9 ? 14 : 9, r.Width * 5 + 1, 220);
+        }
+        else if (t >= 5) CosmSparkles(g, rr, true, 4, r.Width * 5 + 1, 160);
+    }
+
+    // texte coloré par un niveau (dégradé à partir de galactique)
+    void CosmText(Graphics g, string s, Font f, int t, RectangleF r, StringFormat sf)
+    {
+        if (t < 0 || t > 9) return;
+        if (t < 5) { using (var b = new SolidBrush(CosmC1[t])) g.DrawString(s, f, b, r, sf); return; }
+        var gr = new RectangleF(r.X, r.Y, Math.Max(24f, Math.Min(r.Width, g.MeasureString(s, f).Width + 4f)), Math.Max(4f, r.Height));
+        Color a = CosmC1[t], bcol = CosmC2[t];
+        if (t == 8) { a = Color.FromArgb(150, 120, 255); bcol = Color.FromArgb(235, 215, 255); }       // starlight : version claire pour rester lisible
+        else if (t == 9) { a = Color.FromArgb(120, 205, 255); bcol = Color.FromArgb(230, 150, 255); }
+        using (var br = new LinearGradientBrush(gr, a, bcol, 0f)) g.DrawString(s, f, br, r, sf);
+    }
+
+    void OlDrawAvC(Graphics g, Rectangle r, string pseudo, string cs)
+    {
+        OlDrawAv(g, r, pseudo);
+        int t = CosmGet(cs, "ring");
+        if (t >= 0) CosmRing(g, r, t, 3.5f);
+    }
+
+    // titre affiché à côté du pseudo ; retourne la largeur utilisée
+    int OlTitlePill(Graphics g, string cs, int x, int y)
+    {
+        int ti = CosmGet(cs, "title");
+        if (ti < 0 || ti >= CosmTitleName.Length) return 0;
+        string s = CosmTitleName[ti];
+        int w = (int)g.MeasureString(s, fS).Width + 14;
+        var r = new Rectangle(x, y, w, 18);
+        using (var p = RA(r, 9))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(34, tint))) g.FillPath(b, p);
+            using (var pen = new Pen(Color.FromArgb(100, tint), 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, s, fS, cSub, r, sfCM);
+        return w + 6;
+    }
+
+    // ---- icônes de jeux (images PNG minuscules envoyées avec les statistiques) ----
+    Dictionary<string, string> olIcB64 = new Dictionary<string, string>();
+    Dictionary<string, Image> olIcImgs = new Dictionary<string, Image>();
+
+    string AppIconB64(App ap)
+    {
+        string key = ap.Exe ?? ap.Label;
+        string v;
+        if (olIcB64.TryGetValue(key, out v)) return v;
+        v = null;
+        try
+        {
+            if (ap.Img != null)
+                foreach (int sz in new int[] { 40, 32, 24 })
+                {
+                    using (var bm = new Bitmap(sz, sz))
+                    {
+                        using (var gg = Graphics.FromImage(bm))
+                        {
+                            gg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            gg.SmoothingMode = SmoothingMode.AntiAlias;
+                            gg.DrawImage(ap.Img, 0, 0, sz, sz);
+                        }
+                        using (var ms = new MemoryStream())
+                        {
+                            bm.Save(ms, ImageFormat.Png);
+                            string s = Convert.ToBase64String(ms.ToArray());
+                            if (s.Length <= 5800) { v = s; break; }
+                        }
+                    }
+                }
+        }
+        catch { }
+        olIcB64[key] = v;
+        return v;
+    }
+
+    Image OlIcImg(string b64)
+    {
+        if (string.IsNullOrEmpty(b64) || b64.Length > 6200) return null;
+        Image im;
+        if (olIcImgs.TryGetValue(b64, out im)) return im;
+        try { using (var ms = new MemoryStream(Convert.FromBase64String(b64))) using (var src = Image.FromStream(ms)) im = new Bitmap(src); }
+        catch { im = null; }
+        olIcImgs[b64] = im;
+        return im;
+    }
+
+    // ================= boutique =================
+    Dictionary<string, object> olShopJ;
+    Dictionary<string, long> olPrice = new Dictionary<string, long>();
+    HashSet<string> olOwned = new HashSet<string>();
+    string olEq = "", olShopMsg;
+    long olPoints;
+    int olShopCat;
+    bool olShopBusy;
+    static readonly string[] ShopCatKey = { "text", "ring", "card", "bubble", "iconf", "title", "gicons" };
+    static readonly string[] ShopCatName = { "Couleurs de texte", "Anneaux de photo", "Cadres de profil", "Bulles de messages", "Contours d'icônes", "Titres", "Icônes de jeux" };
+
+    void OlLoadShop()
+    {
+        OlCall("GET", "/v1/shop", null, delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc == 200)
+            {
+                olShopJ = jo;
+                olPoints = Js.N(jo, "points");
+                olEq = Js.S(jo, "equipped") ?? "";
+                olOwned.Clear();
+                foreach (object o in Js.A(jo, "owned")) { string s = o as string; if (s != null) olOwned.Add(s); }
+                olPrice.Clear();
+                foreach (object o in Js.A(jo, "catalog"))
+                {
+                    var lst = o as List<object>;
+                    if (lst != null && lst.Count == 2 && lst[0] is string && lst[1] is double) olPrice[(string)lst[0]] = (long)(double)lst[1];
+                }
+                if (Js.N(jo, "gained") > 0) olShopMsg = "Quête terminée : +" + Js.N(jo, "gained") + " points !";
+                if (olMe != null) olMe["cosm"] = olEq;
+            }
+            else olShopMsg = OlErr(sc, jo);
+            Invalidate();
+        });
+    }
+
+    void OlShopBuy(string id)
+    {
+        if (olShopBusy) return;
+        olShopBusy = true; olShopMsg = null;
+        OlCall("POST", "/v1/shop/buy", "{\"id\":" + Js.Q(id) + "}", delegate (int sc, Dictionary<string, object> jo)
+        {
+            olShopBusy = false;
+            if (sc == 200) { olOwned.Add(id); olPoints = Js.N(jo, "points"); olShopMsg = "Acheté ! Clique sur « Équiper »."; }
+            else olShopMsg = OlErr(sc, jo);
+            Invalidate();
+        });
+    }
+
+    void OlShopEquip(string slot, int val)
+    {
+        if (olShopBusy) return;
+        olShopBusy = true; olShopMsg = null;
+        OlCall("POST", "/v1/shop/equip", "{\"slot\":" + Js.Q(slot) + ",\"value\":" + (val < 0 ? "null" : val.ToString()) + "}", delegate (int sc, Dictionary<string, object> jo)
+        {
+            olShopBusy = false;
+            if (sc == 200)
+            {
+                olEq = Js.S(jo, "equipped") ?? "";
+                if (olMe != null) olMe["cosm"] = olEq;
+                olStatsAt = 0;                      // renvoie les stats (avec les icônes de jeux si équipées) au prochain passage
+                olProfJ = null;
+            }
+            else olShopMsg = OlErr(sc, jo);
+            Invalidate();
+        });
+    }
+
+    void OlShopInvite()
+    {
+        OlCall("POST", "/v1/invite/start", "{}", delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc == 200) OlLoadShop(); else { olShopMsg = OlErr(sc, jo); Invalidate(); }
+        });
+    }
+
+    // aperçu d'un objet de la boutique dans le rectangle pr
+    void DrawShopPreview(Graphics g, Rectangle pr, string slot, int idx)
+    {
+        using (var p = RA(pr, 8)) using (var b = new SolidBrush(Mix(cBar, Color.Black, 0.38f))) g.FillPath(b, p);
+        var st = g.Save();
+        using (var clip = RA(pr, 8)) g.SetClip(clip, CombineMode.Intersect);
+        int cx = pr.X + pr.Width / 2, cy = pr.Y + pr.Height / 2;
+        if (slot == "text")
+            CosmText(g, "Pseudo", fT, idx, new RectangleF(pr.X, pr.Y, pr.Width, pr.Height), sfCM);
+        else if (slot == "ring")
+        {
+            var ar = new Rectangle(cx - 28, cy - 28, 56, 56);
+            OlDrawAv(g, ar, OlPseudo);
+            CosmRing(g, ar, idx, 4f);
+        }
+        else if (slot == "card")
+        {
+            var cr = new Rectangle(pr.X + 14, pr.Y + 14, pr.Width - 28, pr.Height - 28);
+            using (var p = RA(cr, 8)) using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
+            using (var b = new SolidBrush(Color.FromArgb(60, tint))) g.FillEllipse(b, cr.X + 10, cr.Y + 10, 26, 26);
+            using (var b = new SolidBrush(Color.FromArgb(60, tint))) g.FillRectangle(b, cr.X + 44, cr.Y + 14, cr.Width - 60, 6);
+            using (var b = new SolidBrush(Color.FromArgb(40, tint))) g.FillRectangle(b, cr.X + 44, cr.Y + 26, cr.Width - 80, 5);
+            CosmFrame(g, cr, 8, idx, 3.5f);
+        }
+        else if (slot == "bubble")
+        {
+            var br = new Rectangle(pr.X + 22, cy - 20, pr.Width - 44, 40);
+            using (var p = RA(br, 10)) using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+            Txt(g, "Salut !", fN, Color.FromArgb(40, 30, 0), br, sfCM);
+            CosmFrame(g, br, 10, idx, 3f);
+        }
+        else if (slot == "iconf")
+        {
+            var ir = new Rectangle(cx - 27, cy - 27, 54, 54);
+            using (var p = RA(ir, 8)) using (var b = new LinearGradientBrush(ir, Color.FromArgb(70, 90, 150), Color.FromArgb(30, 40, 80), 45f)) g.FillPath(b, p);
+            Txt(g, "P", fT, Color.White, ir, sfCM);
+            CosmFrame(g, ir, 8, idx, 3.5f);
+        }
+        else if (slot == "title")
+        {
+            string s = idx >= 0 && idx < CosmTitleName.Length ? CosmTitleName[idx] : "";
+            int w = (int)g.MeasureString(s, fB).Width + 22;
+            var r = new Rectangle(cx - w / 2, cy - 12, w, 24);
+            using (var p = RA(r, 12))
+            {
+                using (var b = new SolidBrush(Color.FromArgb(40, tint))) g.FillPath(b, p);
+                using (var pen = new Pen(Color.FromArgb(120, tint), 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, s, fB, cText, r, sfCM);
+        }
+        else
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var ir = new Rectangle(cx - 66 + i * 46, cy - 20, 40, 40);
+                using (var p = RA(ir, 8)) using (var b = new LinearGradientBrush(ir, Color.FromArgb(70, 90, 150), Color.FromArgb(30, 40, 80), 45f)) g.FillPath(b, p);
+                Txt(g, (i + 1).ToString(), fB, Color.White, ir, sfCM);
+                int ft = CosmGet(olEq, "iconf");
+                if (ft >= 0) CosmFrame(g, ir, 8, ft, 2.5f);
+            }
+        }
+        g.Restore(st);
+    }
+
+    void DrawOlShop(Graphics g, Rectangle a)
+    {
+        int side = 200;
+        var left = new Rectangle(a.X, a.Y, side, a.Height);
+        using (var b = new SolidBrush(cBar)) g.FillRectangle(b, left);
+        using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, left.Right - 1, left.Y, left.Right - 1, left.Bottom);
+        Txt(g, "Boutique", fT, cText, new RectangleF(left.X + 16, a.Y + 14, side - 32, 30), sfLM);
+        var bal = new Rectangle(left.X + 12, a.Y + 52, side - 24, 40);
+        using (var p = RA(bal, 8))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(30, Gold))) g.FillPath(b, p);
+            using (var pen = new Pen(Color.FromArgb(120, Gold), 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, olPoints.ToString("N0") + " points", fB, Gold, bal, sfCM);
+        int cy0 = a.Y + 106;
+        for (int i = 0; i < ShopCatName.Length; i++)
+        {
+            var cr = new Rectangle(left.X + 8, cy0 + i * 38, side - 16, 34);
+            bool on = i == olShopCat;
+            using (var p = RA(cr, 8))
+            {
+                if (on) using (var b = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(b, p);
+                else if (cr.Contains(PointToClient(Cursor.Position))) using (var b = new SolidBrush(Color.FromArgb(18, tint))) g.FillPath(b, p);
+            }
+            Txt(g, ShopCatName[i], fN, on ? Gold : cText, new RectangleF(cr.X + 12, cr.Y, cr.Width - 16, cr.Height), sfLM);
+            int ci = i;
+            OlAdd(cr, delegate { olShopCat = ci; olSy = 0; olShopMsg = null; });
+        }
+        // contenu
+        int w = Math.Min(780, a.Width - side - 40), x = a.X + side + 20, y = a.Y + 16 - olSy;
+        bool admin = olShopJ != null && Js.B(olShopJ, "admin");
+        double mult = 1.0;
+        if (olShopJ != null) { object mv; if (olShopJ.TryGetValue("mult", out mv) && mv is double) mult = (double)mv; }
+        if (olShopJ == null) { Txt(g, "Chargement de la boutique…", fN, cSub, new RectangleF(x, y, w, 30), sfLM); olMax = 0; return; }
+        if (admin) { Txt(g, "Administrateur : tous les objets sont gratuits.", fB, Gold, new RectangleF(x, y, w, 22), sfLM); y += 28; }
+        else if (mult > 1.0) { Txt(g, "Ton rôle multiplie tes gains de points par " + mult.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".", fS, Gold, new RectangleF(x, y, w, 20), sfLM); y += 26; }
+        if (olShopMsg != null) { Txt(g, olShopMsg, fN, Gold, new RectangleF(x, y, w, 24), sfLM); y += 30; }
+        // quête d'invitation
+        {
+            var inv = olShopJ.ContainsKey("invite") ? olShopJ["invite"] as Dictionary<string, object> : null;
+            var qr = new Rectangle(x, y, w, 104);
+            OlCard(g, qr);
+            Txt(g, "Quête : inviter des amis", fT, cText, new RectangleF(qr.X + 16, qr.Y + 8, qr.Width - 32, 28), sfLM);
+            long need = inv != null ? Js.N(inv, "need") : 3, cnt = inv != null ? Js.N(inv, "count") : 0, dn = inv != null ? Js.N(inv, "done") : 0, mx = inv != null ? Js.N(inv, "max") : 3, rw = inv != null ? Js.N(inv, "reward") : 400;
+            Txt(g, "Obtiens 3 amis (abonnement dans les deux sens) parmi de NOUVEAUX comptes, créés après l'activation de la quête : +" + rw + " points.", fS, cSub, new RectangleF(qr.X + 16, qr.Y + 36, qr.Width - 190, 36), sfLW);
+            bool active = inv != null && Js.B(inv, "active");
+            if (active)
+            {
+                var bar = new Rectangle(qr.X + 16, qr.Y + 78, qr.Width - 190, 8);
+                using (var pb = RA(bar, 4)) using (var bb = new SolidBrush(Color.FromArgb(40, tint))) g.FillPath(bb, pb);
+                var fl = new Rectangle(bar.X, bar.Y, Math.Max(8, (int)(bar.Width * Math.Min(1.0, (double)cnt / Math.Max(1, need)))), bar.Height);
+                using (var pb = RA(fl, 4)) using (var bb = new SolidBrush(Gold)) g.FillPath(bb, pb);
+                Txt(g, cnt + " / " + need, fS, Gold, new RectangleF(qr.Right - 160, qr.Y + 70, 140, 22), sfRM);
+            }
+            else if (dn >= mx) Txt(g, "Quête terminée " + dn + " / " + mx + " fois.", fB, Gold, new RectangleF(qr.X + 16, qr.Y + 74, qr.Width - 32, 22), sfLM);
+            else
+            {
+                OlBtn(g, new Rectangle(qr.Right - 168, qr.Y + 36, 152, 34), "Activer la quête", delegate { OlShopInvite(); }, true);
+                if (dn > 0) Txt(g, "Déjà terminée " + dn + " fois (max " + mx + ").", fS, cSub, new RectangleF(qr.X + 16, qr.Y + 78, qr.Width - 200, 18), sfLM);
+            }
+            y += 116;
+        }
+        Txt(g, "Gagne des points : publier +5 · j'aime reçu +1 · commentaire reçu +2 · ta section utilisée par un autre +2 (plafond journalier).", fS, cSub, new RectangleF(x, y, w, 36), sfLW);
+        y += 44;
+        string slot = ShopCatKey[olShopCat];
+        Txt(g, ShopCatName[olShopCat], fT, cText, new RectangleF(x, y, w, 28), sfLM); y += 36;
+        int count = slot == "title" ? CosmTitleName.Length : (slot == "gicons" ? 1 : 10);
+        int cw = 176, ch = 196, gap = 12;
+        int cols = Math.Max(1, (w + gap) / (cw + gap));
+        for (int i = 0; i < count; i++)
+        {
+            int idx = slot == "gicons" ? 1 : i;
+            string id = slot + ":" + idx;
+            int col = i % cols, row = i / cols;
+            var cr = new Rectangle(x + col * (cw + gap), y + row * (ch + gap), cw, ch);
+            if (cr.Bottom < a.Y || cr.Y > a.Bottom) continue;
+            OlCard(g, cr);
+            var pr = new Rectangle(cr.X + 10, cr.Y + 10, cr.Width - 20, 92);
+            DrawShopPreview(g, pr, slot, idx);
+            string nm = slot == "title" ? CosmTitleName[idx] : (slot == "gicons" ? "Icônes de jeux" : CosmTierName[idx]);
+            if (slot == "title" || slot == "gicons") Txt(g, nm, fB, cText, new RectangleF(cr.X + 12, cr.Y + 108, cr.Width - 24, 20), sfLM);
+            else CosmText(g, nm, fB, idx, new RectangleF(cr.X + 12, cr.Y + 108, cr.Width - 24, 20), sfLM);
+            long price; bool has = olPrice.TryGetValue(id, out price);
+            bool owned = olOwned.Contains(id);
+            bool eq = CosmGet(olEq, slot) == idx;
+            var coin = new Rectangle(cr.X + 12, cr.Y + 134, 14, 14);
+            using (var b = new SolidBrush(Gold)) g.FillEllipse(b, coin);
+            Txt(g, admin ? "Gratuit" : (has ? price.ToString("N0") : "?"), fB, cText, new RectangleF(cr.X + 32, cr.Y + 130, cr.Width - 44, 22), sfLM);
+            var br = new Rectangle(cr.X + 10, cr.Y + 156, cr.Width - 20, 30);
+            int ii = idx; string sl = slot, iid = id;
+            if (eq) OlBtn(g, br, "Équipé ✓", delegate { OlShopEquip(sl, -1); }, true);
+            else if (owned || admin) OlBtn(g, br, "Équiper", delegate { OlShopEquip(sl, ii); }, false);
+            else OlBtn(g, br, "Acheter", delegate { OlShopBuy(iid); }, has && olPoints >= price);
+        }
+        int rows = (count + cols - 1) / cols;
+        y += rows * (ch + gap);
+        olMax = Math.Max(0, y + olSy - a.Bottom + 24);
     }
 }
