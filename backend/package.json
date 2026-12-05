@@ -1,0 +1,2 @@
+{ "name": "plauncher-online", "private": true, "type": "module",
+  "scripts": { "test": "node test/plume.test.mjs && node --no-warnings test/api.test.mjs", "dev": "wrangler dev", "deploy": "wrangler deploy" } }

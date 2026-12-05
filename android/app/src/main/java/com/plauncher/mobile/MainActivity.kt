@@ -92,6 +92,8 @@ class MainActivity : Activity() {
     private var lastUpdCheck = 0L
 
     private val REQ_IMG = 7711
+    private val REQ_OPIC = 7712
+    private lateinit var onl: OnlineUi
 
     private fun dp(v: Int): Int = ui.dp(v)
     private fun toast(t: String) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show() }
@@ -108,6 +110,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         st = Store(this)
         ui = Ui(this)
+        onl = OnlineUi(this, ui, REQ_OPIC)
         Icons.init(this, st)
         rooms = st.loadRooms()
         lib = Lib.parse(st.lib)
@@ -151,7 +154,7 @@ class MainActivity : Activity() {
         // tabs like the PC launcher
         val tabs = LinearLayout(this)
         tabs.orientation = LinearLayout.HORIZONTAL
-        val names = arrayOf("Accueil", "Bibliothèque", "Messages")
+        val names = arrayOf("Accueil", "Bibliothèque", "Messages", "Online")
         for (i in names.indices) {
             val col = LinearLayout(this)
             col.orientation = LinearLayout.VERTICAL
@@ -162,7 +165,7 @@ class MainActivity : Activity() {
             col.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             col.addView(ln, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
             val idx = i
-            col.setOnClickListener { show(idx) }
+            col.setOnClickListener { show(if (idx == 3) 5 else idx) }
             tabT.add(t)
             tabL.add(ln)
             tabs.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -196,6 +199,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         remoteAlive = true
+        onl.onResume()
         if (screen == 2 && openRoom != null) startPoll()
         if (st.linked()) refreshLib(false)
         checkUpdate(false)
@@ -206,6 +210,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         remoteAlive = false
+        onl.onPause()
         stopPoll()
         h.removeCallbacks(autoRun)
         detailCommit?.invoke()
@@ -224,19 +229,23 @@ class MainActivity : Activity() {
             closeDetail()
         } else if (screen == 2 && openRoom != null) {
             show(2)
+        } else if (screen == 5 && onl.back()) {
+            // retour à l'intérieur de l'Online
         } else {
             super.onBackPressed()
         }
     }
 
     private fun show(n: Int) {
+        if (screen == 5) onl.leave()
         screen = n
         openRoom = null
         stopPoll()
         body.removeAllViews()
         for (i in 0 until tabT.size) {
-            tabT[i].setTextColor(if (i == n) Pal.gold else Pal.sub)
-            tabL[i].setBackgroundColor(if (i == n) Pal.gold else Color.TRANSPARENT)
+            val on = (if (n == 5) 3 else n) == i
+            tabT[i].setTextColor(if (on) Pal.gold else Pal.sub)
+            tabL[i].setBackgroundColor(if (on) Pal.gold else Color.TRANSPARENT)
         }
         trophy.setTextColor(if (n == 3) Pal.gold else Pal.sub)
         gear.setTextColor(if (n == 4) Pal.gold else Pal.sub)
@@ -245,6 +254,7 @@ class MainActivity : Activity() {
             1 -> libScreen()
             2 -> msgScreen()
             3 -> achScreen()
+            5 -> onl.show(body)
             else -> setScreen()
         }
     }
@@ -994,6 +1004,11 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_OPIC) {
+            val u = data?.data
+            if (resultCode == RESULT_OK && u != null) onl.onPicked(u)
+            return
+        }
         if (requestCode == REQ_IMG) {
             val u = data?.data
             if (resultCode == RESULT_OK && u != null) importBg(u)

@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("PLauncher")]
 [assembly: AssemblyDescription("Launcher de jeux et d'applications")]
 [assembly: AssemblyCopyright("PLauncher")]
-[assembly: AssemblyVersion("0.3.2.0")]
-[assembly: AssemblyFileVersion("0.3.2.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 
 class App
 {
@@ -3246,7 +3246,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.3.2";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.5.0";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -5329,7 +5329,7 @@ partial class Canvas
 
     void SetAvatar(string f)
     {
-        if (OlOn && OlLogged) { OlUploadAvatarFile(f); return; }   // un seul profil : la photo du compte Online
+        if (OlOn && OlLogged) { OlUploadAvatarFile(f, true); return; }   // un seul profil : la photo du compte Online
         try
         {
             Bitmap src;
@@ -13965,7 +13965,7 @@ partial class Canvas
     List<OlAcc> olAccs = new List<OlAcc>();
     int olCur = -1, olSub = 2, olFocus, olSy, olMax, olUnread, olReq, olConvBack;
     Dictionary<string, object> olMe, olPeerProf;
-    string[] olF = new string[16];
+    string[] olF = new string[24];
     List<OlHit> olHits = new List<OlHit>();
     List<KeyValuePair<Rectangle, int>> olChipHits = new List<KeyValuePair<Rectangle, int>>();
     Rectangle olView, olConvRect;
@@ -14224,9 +14224,12 @@ partial class Canvas
         olPassMs += 30000;                                // points passifs : 10 par tranche de 10 minutes de présence (versés avec la vérification suivante)
         while (olPassMs >= 600000) { olPassMs -= 600000; if (olPassBlocks < 6) olPassBlocks++; }
         // le réseau n'est utilisé que sur Publications et Messages ; ailleurs (profil, boutique, hors Online, fenêtre réduite) on se contente d'une vérification rare
-        bool live = !mini && tab == 2 && (olSub == 1 || olSub == 2);
-        int every = live ? (olSub == 2 && olPeer != null ? 1 : 2) : (mini ? 20 : 8);
+        bool idle = mini || Form.ActiveForm == null;      // fenêtre réduite ou en arrière-plan : vérification très rare
+        bool live = !idle && tab == 2 && (olSub == 1 || olSub == 2);
+        bool chat = live && olSub == 2 && olPeer != null;
+        int every = live ? (chat ? 1 : 4) : (idle ? 20 : 10);
         if ((olTickN++ % every) != 0) return;
+        if (chat) { OlFetchMsgs(); if ((olChatN++ % 4) != 0) return; }
         int sent = olPassBlocks;
         OlCall("GET", "/v1/poll" + (sent > 0 ? "?p=" + sent : ""), null, delegate (int sc, Dictionary<string, object> jo)
         {
@@ -14236,11 +14239,11 @@ partial class Canvas
                 string r = Js.S(jo, "role"); if (r != null) olRole = r;
                 if (sent > 0) olPassBlocks = Math.Max(0, olPassBlocks - sent);
                 object pv; if (jo != null && jo.TryGetValue("points", out pv) && pv is double) olPoints = (long)(double)pv;
+                object bvo; if (jo != null && jo.TryGetValue("bv", out bvo) && bvo is double) SbCheck((long)(double)bvo);
                 Invalidate(Rectangle.Inflate(rTabMsg, 8, 8));
             }
             else if (sc == 401) OlUnauth(); else olFail401 = 0;
         });
-        if (live && olSub == 2 && olPeer != null) OlFetchMsgs();
     }
 
     int olFail401;
@@ -14571,6 +14574,7 @@ partial class Canvas
         else if (olSub == 5) DrawOlProfile(g, a);
         else if (olSub == 6) DrawOlShop(g, a);
         else if (olSub == 7) DrawOlSpeedrun(g, a);
+        if (OlOn && OlLogged && (olSub == 1 || olSub == 4 || olSub == 5 || olSub == 7)) { int bpad = DrawSiteBanner(g, a); if (bpad > 0) olMax += bpad; }
         g.Restore(st);
     }
 
@@ -14691,7 +14695,7 @@ partial class Canvas
         OlUploadAvatarFile(path);
     }
 
-    void OlUploadAvatarFile(string path)
+    void OlUploadAvatarFile(string path, bool now = false)
     {
         try
         {
@@ -14708,13 +14712,8 @@ partial class Canvas
                 }
                 using (var ms = new MemoryStream()) { bm.Save(ms, ImageFormat.Jpeg); jpg = ms.ToArray(); }
             }
-            OlRaw("PUT", "/v1/avatar", jpg, "image/jpeg", null, delegate (int sc, byte[] bytes)
-            {
-                if (sc == 200) { ImgCacheDrop("av", OlPseudo.ToLowerInvariant()); olAv.Remove(OlPseudo.ToLowerInvariant()); olTried.Remove("av:" + OlPseudo.ToLowerInvariant()); olMsg = "Photo mise à jour."; OlRefreshMe(); }
-                else if (sc == 429) olMsg = "Une seule photo de profil par jour : réessaie demain.";
-                else olMsg = "Photo refusée (code " + sc + ").";
-                Invalidate();
-            });
+            olDraftAv = jpg;
+            if (now) OlCommitDrafts(); else { olMsg = "Photo prête : clique sur « Valider les modifications »."; Invalidate(); }
         }
         catch { olMsg = "Image illisible."; }
     }
@@ -14740,6 +14739,13 @@ partial class Canvas
         OlBtn(g, new Rectangle(x + 158, y, 100, 32), "Privé", delegate { OlPatch("{\"privacy\":\"private\"}"); }, priv != "public");
         OlBtn(g, new Rectangle(x + 264, y, 100, 32), "Public", delegate { OlPatch("{\"privacy\":\"public\"}"); }, priv == "public");
         y += 48;
+        if (olDraftAv != null || olDraftBn != null)
+        {
+            Txt(g, "En attente : " + (olDraftAv != null ? "photo" : "") + (olDraftAv != null && olDraftBn != null ? " + " : "") + (olDraftBn != null ? "bannière" : ""), fN, Gold, new RectangleF(x, y, w - 330, 34), sfLM);
+            OlBtn(g, new Rectangle(x + w - 320, y, 220, 34), "Valider les modifications", delegate { OlCommitDrafts(); }, true);
+            OlBtn(g, new Rectangle(x + w - 94, y, 94, 34), "Annuler", delegate { olDraftAv = null; olDraftBn = null; olMsg = null; }, false);
+            y += 46;
+        }
         if (olMe != null && olF[3] == null) olF[3] = Js.S(olMe, "bio") ?? "";
         Txt(g, "Description", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 26;
         OlFld(g, new Rectangle(x, y, w - 130, 36), 3, "Quelques mots sur toi", false);
@@ -16267,13 +16273,7 @@ partial class Canvas
                 }
             }
             if (jpg == null) { olMsg = "Bannière trop lourde."; return; }
-            OlRaw("PUT", "/v1/banner", jpg, "image/jpeg", null, delegate (int sc, byte[] bytes)
-            {
-                if (sc == 200) { olBn.Remove(OlPseudo.ToLowerInvariant()); olTried.Remove("bn:" + OlPseudo.ToLowerInvariant()); olProfJ = null; OlLoadProfile(); }
-                else if (sc == 429) olMsg = "3 changements de bannière par jour maximum.";
-                else olMsg = "Bannière refusée (code " + sc + ").";
-                Invalidate();
-            });
+            olDraftBn = jpg; olMsg = "Bannière prête : clique sur « Valider les modifications » (page Profil, en bas)."; Invalidate();
         }
         catch { olMsg = "Image illisible."; }
     }
@@ -17979,6 +17979,206 @@ partial class Canvas
             if (MessageBox.Show(msg, "Lien externe - PLauncher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Process.Start(u.AbsoluteUri);
         }
         catch { }
+    }
+
+
+    // ================= 0.5.0 : bannière du site, brouillons de profil =================
+    Dictionary<string, object> sbCfg; Image sbImg; long sbV, sbHid; bool sbBusy, sbDisk;
+    byte[] olDraftAv, olDraftBn;
+    int olChatN;
+    static string SbFile { get { return Path.Combine(dir, "site.json"); } }
+    static string SbImgFile { get { return Path.Combine(dir, "site.jpg"); } }
+    static string SbHidFile { get { return Path.Combine(dir, "site.x"); } }
+
+    static Image SbDecode(byte[] b) { using (var ms = new MemoryStream(b)) using (var src = Image.FromStream(ms)) return new Bitmap(src); }
+
+    void SbLoadDisk()
+    {
+        if (sbDisk) return;
+        sbDisk = true;
+        try
+        {
+            if (File.Exists(SbFile))
+            {
+                var jo = Js.Parse(File.ReadAllText(SbFile, Encoding.UTF8)) as Dictionary<string, object>;
+                object so;
+                if (jo != null && jo.TryGetValue("sb", out so)) { sbCfg = so as Dictionary<string, object>; if (sbCfg != null) sbV = Js.N(sbCfg, "v"); }
+            }
+            if (File.Exists(SbImgFile)) sbImg = SbDecode(File.ReadAllBytes(SbImgFile));
+            if (File.Exists(SbHidFile)) long.TryParse(File.ReadAllText(SbHidFile).Trim(), out sbHid);
+        }
+        catch { }
+    }
+
+    // appelé avec la version indiquée par la synchro : un téléchargement seulement si elle a changé
+    void SbCheck(long bv)
+    {
+        SbLoadDisk();
+        if (sbBusy || bv == sbV) return;
+        SbFetch();
+    }
+
+    void SbFetch()
+    {
+        sbBusy = true;
+        OlRaw("GET", "/v1/site", null, null, null, delegate (int sc, byte[] bytes)
+        {
+            Dictionary<string, object> cfg = null;
+            try
+            {
+                if (sc == 200 && bytes != null)
+                {
+                    var jo = Js.Parse(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+                    object so;
+                    if (jo != null && jo.TryGetValue("sb", out so)) cfg = so as Dictionary<string, object>;
+                }
+            }
+            catch { }
+            if (cfg == null) { sbBusy = false; return; }
+            try { File.WriteAllBytes(SbFile, bytes); } catch { }
+            if (Js.N(cfg, "img") != 1)
+            {
+                sbImg = null; try { File.Delete(SbImgFile); } catch { }
+                sbCfg = cfg; sbV = Js.N(cfg, "v"); sbBusy = false; Invalidate(); return;
+            }
+            OlRaw("GET", "/v1/site/img", null, null, null, delegate (int sc2, byte[] ib)
+            {
+                if (sc2 == 200 && ib != null) { try { File.WriteAllBytes(SbImgFile, ib); sbImg = SbDecode(ib); } catch { } }
+                sbCfg = cfg; sbV = Js.N(cfg, "v"); sbBusy = false; Invalidate();
+            });
+        });
+    }
+
+    // image de bannière (JPEG de 95 Ko maximum) à partir d'un fichier
+    static byte[] SbJpeg(string path)
+    {
+        ImageCodecInfo codec = null;
+        foreach (var cd in ImageCodecInfo.GetImageEncoders()) if (cd.MimeType == "image/jpeg") codec = cd;
+        if (codec == null) return null;
+        using (var src = Image.FromFile(path))
+        {
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                int bw = 480 - attempt * 80, bh = 240 - attempt * 40;
+                using (var bm = new Bitmap(bw, bh))
+                {
+                    using (var gg = Graphics.FromImage(bm))
+                    {
+                        gg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        float s = Math.Max((float)bw / src.Width, (float)bh / src.Height);
+                        float w2 = src.Width * s, h2 = src.Height * s;
+                        gg.DrawImage(src, (bw - w2) / 2f, (bh - h2) / 2f, w2, h2);
+                    }
+                    using (var ms = new MemoryStream())
+                    using (var ep = new EncoderParameters(1))
+                    {
+                        ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, attempt == 0 ? 78L : 60L);
+                        bm.Save(ms, codec, ep);
+                        if (ms.Length <= 95000) return ms.ToArray();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    void SbCover(Graphics g, Image im, Rectangle r, int rad)
+    {
+        var st = g.Save();
+        using (var p = RA(r, rad)) g.SetClip(p, CombineMode.Intersect);
+        float s = Math.Max((float)r.Width / im.Width, (float)r.Height / im.Height);
+        float w = im.Width * s, h = im.Height * s;
+        g.DrawImage(im, r.X + (r.Width - w) / 2f, r.Y + (r.Height - h) / 2f, w, h);
+        g.Restore(st);
+    }
+
+    void SbHide() { sbHid = sbV; try { File.WriteAllText(SbHidFile, sbV.ToString()); } catch { } Invalidate(); }
+
+    // bannière modifiable par l'administrateur : sur le côté si la fenêtre est large, en bas sinon ; retourne la hauteur à réserver en bas
+    int DrawSiteBanner(Graphics g, Rectangle a)
+    {
+        SbLoadDisk();
+        if (sbCfg == null || Js.N(sbCfg, "on") != 1 || sbHid == sbV) return 0;
+        string title = Js.S(sbCfg, "title") ?? "", text = Js.S(sbCfg, "text") ?? "", btn = Js.S(sbCfg, "btn") ?? "", link = Js.S(sbCfg, "link") ?? "";
+        long goal = Js.N(sbCfg, "goal"), have = Js.N(sbCfg, "have");
+        if (title.Length == 0 && text.Length == 0 && sbImg == null) return 0;
+        if (btn.Length == 0) btn = "Ouvrir";
+        if (a.Width >= 1400)
+        {
+            int w = 246, x = a.Right - w - 16, y = a.Y + 16;
+            int ih = sbImg != null ? 110 : 0;
+            int th = title.Length > 0 ? OlTextH(g, title, fB, w - 28) + 6 : 0;
+            int xh = text.Length > 0 ? OlTextH(g, text, fS, w - 28) + 10 : 0;
+            int gh = goal > 0 ? 40 : 0, bh = link.Length > 0 ? 46 : 0;
+            int h = 14 + ih + (ih > 0 ? 10 : 0) + th + xh + gh + bh + 4;
+            var card = new Rectangle(x, y, w, h);
+            OlCard(g, card);
+            int cy = y + 12;
+            if (ih > 0) { SbCover(g, sbImg, new Rectangle(x + 10, cy - 2, w - 20, ih), 8); cy += ih + 10; }
+            if (th > 0) { Txt(g, title, fB, cText, new RectangleF(x + 14, cy, w - 28, th), sfLW); cy += th; }
+            if (xh > 0) { Txt(g, text, fS, cSub, new RectangleF(x + 14, cy, w - 28, xh), sfLW); cy += xh; }
+            if (goal > 0)
+            {
+                var bar = new Rectangle(x + 14, cy + 6, w - 28, 8);
+                using (var pb = RA(bar, 4)) using (var bb = new SolidBrush(Color.FromArgb(40, tint))) g.FillPath(bb, pb);
+                var fl = new Rectangle(bar.X, bar.Y, Math.Max(8, (int)(bar.Width * Math.Min(1.0, (double)have / goal))), bar.Height);
+                using (var pb = RA(fl, 4)) using (var bb = new SolidBrush(Gold)) g.FillPath(bb, pb);
+                Txt(g, have + " / " + goal + " € ce mois-ci", fS, Gold, new RectangleF(x + 14, cy + 16, w - 28, 20), sfLM);
+                cy += gh;
+            }
+            if (link.Length > 0) OlBtn(g, new Rectangle(x + 14, cy + 2, w - 28, 34), btn, delegate { OlOpenLink(link); }, true);
+            var xr = new Rectangle(x + w - 28, y + 6, 22, 22);
+            using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(b, xr);
+            Txt(g, "×", fB, Color.White, xr, sfCM);
+            OlAdd(xr, delegate { SbHide(); });
+            return 0;
+        }
+        else
+        {
+            int h = 64;
+            var bar = new Rectangle(a.X + 16, a.Bottom - h - 8, a.Width - 32, h);
+            OlCard(g, bar);
+            int tx = bar.X + 12;
+            if (sbImg != null) { SbCover(g, sbImg, new Rectangle(tx, bar.Y + 10, 44, 44), 8); tx += 56; }
+            int bw = link.Length > 0 ? 130 : 0;
+            int tw = Math.Max(40, bar.Right - tx - bw - 54);
+            string line2 = text + (goal > 0 ? (text.Length > 0 ? "  ·  " : "") + have + " / " + goal + " €" : "");
+            Txt(g, title, fB, cText, new RectangleF(tx, bar.Y + 8, tw, 22), sfLM);
+            Txt(g, line2, fS, cSub, new RectangleF(tx, bar.Y + 32, tw, 24), sfLM);
+            if (link.Length > 0) OlBtn(g, new Rectangle(bar.Right - bw - 44, bar.Y + 14, bw, 36), btn, delegate { OlOpenLink(link); }, true);
+            var xr = new Rectangle(bar.Right - 32, bar.Y + 8, 22, 22);
+            Txt(g, "×", fB, cSub, xr, sfCM);
+            OlAdd(xr, delegate { SbHide(); });
+            return h + 16;
+        }
+    }
+
+    // photo et bannière : on prépare puis on valide tout d'un coup (moins de requêtes)
+    void OlCommitDrafts()
+    {
+        if (olDraftAv == null && olDraftBn == null) return;
+        byte[] av = olDraftAv, bn = olDraftBn;
+        olMsg = "Envoi…"; Invalidate();
+        string key = OlPseudo.ToLowerInvariant();
+        Action sendBn = delegate
+        {
+            if (bn == null) return;
+            OlRaw("PUT", "/v1/banner", bn, "image/jpeg", null, delegate (int sc, byte[] bytes)
+            {
+                if (sc == 200) { olDraftBn = null; olBn.Remove(key); olTried.Remove("bn:" + key); olProfJ = null; OlLoadProfile(); olMsg = "Modifications appliquées."; }
+                else if (sc == 429) olMsg = "3 changements de bannière par jour maximum.";
+                else olMsg = "Bannière refusée (code " + sc + ").";
+                Invalidate();
+            });
+        };
+        if (av != null)
+            OlRaw("PUT", "/v1/avatar", av, "image/jpeg", null, delegate (int sc, byte[] bytes)
+            {
+                if (sc == 200) { olDraftAv = null; ImgCacheDrop("av", key); olAv.Remove(key); olTried.Remove("av:" + key); olMsg = "Modifications appliquées."; OlRefreshMe(); sendBn(); }
+                else { olMsg = sc == 429 ? "Une seule photo de profil par jour : réessaie demain." : "Photo refusée (code " + sc + ")."; }
+                Invalidate();
+            });
+        else sendBn();
     }
 
 }

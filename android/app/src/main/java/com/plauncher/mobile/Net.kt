@@ -7,7 +7,7 @@ import java.net.URLEncoder
 
 object Net {
     const val CHAT_TXT = "https://raw.githubusercontent.com/caylloux-ux/plauncher/main/chat.txt"
-    const val UA = "PLauncherMobile/0.1"
+    const val UA = "PLauncherMobile/0.5"
 
     @Volatile
     var okIp = ""
