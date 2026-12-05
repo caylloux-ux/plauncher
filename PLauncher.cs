@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("PLauncher")]
 [assembly: AssemblyDescription("Launcher de jeux et d'applications")]
 [assembly: AssemblyCopyright("PLauncher")]
-[assembly: AssemblyVersion("0.5.2.0")]
-[assembly: AssemblyFileVersion("0.5.2.0")]
+[assembly: AssemblyVersion("0.5.3.0")]
+[assembly: AssemblyFileVersion("0.5.3.0")]
 
 class App
 {
@@ -73,7 +73,31 @@ partial class Canvas : Control
                                    Ar(122, 94, 26), Ar(48, 62, 118), Ar(32, 32, 42), Ar(72, 84, 108),
                                    Ar(16, 66, 66), Ar(96, 34, 44), Ar(232, 234, 242) };
     static readonly Color Gold = Color.FromArgb(222, 182, 72);
-    static readonly string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PLauncher");
+    // simulation de premier lancement (version développeur uniquement) : profil vierge dans un dossier temporaire, effacé à la fermeture
+    public static readonly string SimDir = SimArg();
+    public static bool Sim { get { return SimDir != null; } }
+    public static string SimArgs { get { return Sim ? " /sim \"" + SimDir + "\"" : ""; } }
+    static readonly string dir = SimDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PLauncher");
+    public static string DataDir { get { return dir; } }
+
+    static string SimArg()
+    {
+        try
+        {
+            string[] a = Environment.GetCommandLineArgs();
+            for (int i = 1; i < a.Length - 1; i++)
+            {
+                if (a[i] != "/sim") continue;
+                if (!IsDevBuild()) return null;                       // un exe public ignore complètement ce mode
+                string d = Path.GetFullPath(a[i + 1]).TrimEnd('\\');
+                string tmp = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\');
+                if (!d.StartsWith(tmp + "\\", StringComparison.OrdinalIgnoreCase) || d.IndexOf("PLauncherSim", StringComparison.OrdinalIgnoreCase) < 0) return null;
+                return d;
+            }
+        }
+        catch { }
+        return null;
+    }
     static readonly string db = Path.Combine(dir, "apps.txt");
     static readonly StringFormat sfLM = Sf(StringAlignment.Near, StringAlignment.Center, true);
     static readonly StringFormat sfCM = Sf(StringAlignment.Center, StringAlignment.Center, true);
@@ -1042,6 +1066,7 @@ partial class Canvas : Control
         DrawPerfPick(g);
         DrawToast(g);
         DrawDraftBar(g);
+        DrawSimBadge(g);
     }
 
     void Sh(Graphics g, GraphicsPath p)
@@ -1951,6 +1976,7 @@ partial class Canvas : Control
         {
             if (DraftBarClick(e.Location)) return;
             int hb = HitBtn(e.Location);
+            if (olGate) { if (hb == 0) OlClick(e.Location); Invalidate(); return; }
             if (setOpen && hb != 5) { HandleSettingsClick(e.Location); return; }
             if (linkOpen && hb == 0)
             {
@@ -2419,6 +2445,7 @@ partial class Canvas : Control
     void StartUpdate(string src)
     {
         if (updBusy) return;
+        if (Sim) { SetUpd("Mises à jour désactivées pendant une simulation.", true); return; }
         string text;
         try { text = File.ReadAllText(src, Encoding.UTF8); }
         catch { SetUpd("Impossible de lire ce fichier.", true); return; }
@@ -3251,7 +3278,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.5.2";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.5.3";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -3329,7 +3356,11 @@ partial class Canvas
         HandleCreated += (s, e) => BeginInvoke((Action)(() =>
         {
             try { SendMessage(srchBox.Handle, 0x1501, (IntPtr)1, "Rechercher un jeu ou logiciel…"); } catch { }
-            if (!scanDone && !lite) { scanDone = true; Save(); StartScan(true); }
+            if (!scanDone && !lite)
+            {
+                if (OlOn && !OlLogged) OlGateStart();          // premier lancement : compte Online d'abord, détection des jeux ensuite
+                else { scanDone = true; Save(); StartScan(true); }
+            }
         }));
     }
 
@@ -3423,6 +3454,7 @@ partial class Canvas
     // ================= startup with Windows / USB =================
     static bool ReadStartup()
     {
+        if (Sim) return false;
         try
         {
             using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey))
@@ -3433,6 +3465,7 @@ partial class Canvas
 
     void SetStartup(bool on)
     {
+        if (Sim) return;              // la simulation ne touche jamais au registre
         try
         {
             using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
@@ -4536,6 +4569,7 @@ partial class Canvas
 
     void SetTab(int t)
     {
+        if (olGate && t != 2) return;
         if (tab == t) return;
         UiSlideStart(t > tab ? 1 : -1);
         tab = t; sy = 0; hovPlat = null;
@@ -4876,6 +4910,12 @@ partial class Canvas
         using (var b = new SolidBrush(cBar)) g.FillRectangle(b, rMenu);
         using (var pen = new Pen(cBorder, 1f)) g.DrawLine(pen, 0, rMenu.Bottom - 1, rMenu.Right, rMenu.Bottom - 1);
         if (logo != null) g.DrawImage(logo, rLogo);
+        if (olGate)
+        {
+            olChipHits.Clear();
+            Txt(g, "Bienvenue sur PLauncher", fT, Gold, new RectangleF(rLogo.Right + 14, 0, 420, navH), sfLM);
+            return;
+        }
         if (lite)
         {
             DrawSearch(g);
@@ -6754,30 +6794,8 @@ partial class Canvas
         if ((pressed & 0x0020) != 0) PadKey(11);      // Back
     }
 
-    bool fsOn; FormBorderStyle fsStyle; FormWindowState fsState;
-    void ToggleFull()
-    {
-        var fm = FindForm(); if (fm == null) return;
-        if (!fsOn)
-        {
-            fsStyle = fm.FormBorderStyle; fsState = fm.WindowState;
-            fm.WindowState = FormWindowState.Normal;
-            fm.FormBorderStyle = FormBorderStyle.None;
-            fm.WindowState = FormWindowState.Maximized;
-            fsOn = true;
-        }
-        else
-        {
-            fm.FormBorderStyle = fsStyle;
-            fm.WindowState = fsState;
-            fsOn = false;
-        }
-        Relayout(); Invalidate();
-    }
-
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (keyData == Keys.F11) { ToggleFull(); return true; }
         if (perfPick != 0)
         {
             if (keyData == Keys.Escape) { PerfCancel(); return true; }
@@ -9198,7 +9216,7 @@ static class Lang
     static readonly List<KeyValuePair<string, string>> frags = new List<KeyValuePair<string, string>>();
     static readonly HashSet<string> anch = new HashSet<string>();
     static readonly Dictionary<string, string> cache = new Dictionary<string, string>();
-    static string FileP { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PLauncher", "lang.txt"); } }
+    static string FileP { get { return Path.Combine(Canvas.DataDir, "lang.txt"); } }
 
     static readonly string[] Pairs = {
         "Launcher de jeux et d'applications", "Game and app launcher",
@@ -11100,7 +11118,7 @@ partial class Canvas
         try
         {
             var psi = new ProcessStartInfo(Application.ExecutablePath);
-            psi.Arguments = "/restart";
+            psi.Arguments = "/restart" + SimArgs;
             psi.WorkingDirectory = Path.GetDirectoryName(Application.ExecutablePath);
             Process.Start(psi);
         }
@@ -11496,7 +11514,7 @@ partial class Canvas
 
     void PhoneStart()
     {
-        if (phoneSrv != null || lite) return;
+        if (phoneSrv != null || lite || Sim) return;
         for (int k = 0; k < 6; k++)
         {
             try
@@ -14970,6 +14988,51 @@ partial class Canvas
     string OlPseudo { get { return OlLogged ? olAccs[olCur].Pseudo : ""; } }
     string OlVal(int i) { return (tbMode == 10 && olFocus == i) ? tbText : (olF[i] ?? ""); }
 
+    // ---------- premier lancement : compte obligatoire avant la détection des jeux ----------
+    bool olGate, olGateOff;
+
+    void OlGateStart()
+    {
+        olGate = true;
+        tab = 2; sy = 0;
+        TabChanged();
+        OlSetSub(3);
+        Relayout();
+        Invalidate();
+    }
+
+    void OlGateDone()
+    {
+        if (!olGate) return;
+        olGate = false;
+        olRecovery = null;
+        SetTab(0);
+        Relayout();
+        if (!scanDone) { scanDone = true; Save(); StartScan(true); }
+        Invalidate();
+    }
+
+    // simulation : chaque compte créé est noté pour être supprimé du serveur quand la fenêtre se ferme
+    void SimRecord(string pseudo, string token, string pass)
+    {
+        try { File.AppendAllText(Path.Combine(dir, "sim_accounts.txt"), "acc|" + pseudo + "|" + token + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(pass)) + "|" + olDev + "\r\n", Encoding.UTF8); }
+        catch { }
+    }
+
+    void DrawSimBadge(Graphics g)
+    {
+        if (!Sim) return;
+        string t = "SIMULATION  ·  tout est effacé à la fermeture";
+        var sz = Lang.MS(g, t, fB);
+        var r = new Rectangle(12, VH - 40, (int)sz.Width + 28, 28);
+        using (var p = RA(r, 8))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(225, 120, 30, 30))) g.FillPath(b, p);
+            using (var pen = new Pen(Gold, 1.2f)) g.DrawPath(pen, p);
+        }
+        Txt(g, t, fB, Gold, r, sfCM);
+    }
+
     // ---------- init / stockage ----------
     void OlInit()
     {
@@ -15029,6 +15092,7 @@ partial class Canvas
     static string OlDeviceId()
     {
         string g = null;
+        if (!Sim)                     // en simulation : appareil neuf (identifiant aléatoire propre à la session)
         try
         {
             using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography"))
@@ -15524,12 +15588,14 @@ partial class Canvas
     {
         olHits.Clear();
         if (OlOn && !OlLogged && olSub != 3) olSub = 3;
+        if (olGate) olSub = 3;
         var a = new Rectangle(0, navH, VW, Math.Max(10, VH - navH));
         olView = a;
         using (var b = new SolidBrush(cBack)) g.FillRectangle(b, a);
         var st = g.Save();
         g.SetClip(a, CombineMode.Intersect);
         if (!OlOn) OlNote(g, a, "Le serveur Online n'est pas encore configuré dans cette version.");
+        else if (olGate) DrawOlAccount(g, a);
         else if (olSub >= 10) DevDraw(g, olSub, a);
         else if (olSub == 3) DrawOlAccount(g, a);
         else if (!OlLogged)
@@ -15543,6 +15609,7 @@ partial class Canvas
         else if (olSub == 5) DrawOlProfile(g, a);
         else if (olSub == 6) DrawOlShop(g, a);
         else if (olSub == 7) DrawOlSpeedrun(g, a);
+        if (OlOn && OlLogged && (olSub == 1 || olSub == 4 || olSub == 5 || olSub == 7)) { int bpad = DrawSiteBanner(g, a); if (bpad > 0) olMax += bpad; }
         g.Restore(st);
     }
 
@@ -15569,10 +15636,12 @@ partial class Canvas
         OlCall("POST", create ? "/v1/register" : "/v1/login", body, delegate (int sc, Dictionary<string, object> jo)
         {
             olBusy = false;
+            if (sc == 0) olGateOff = true;
             string tk = Js.S(jo, "token");
             if (sc == 200 && tk != null)
             {
                 string ps = Js.S(jo, "pseudo") ?? pseudo;
+                if (create && Sim) SimRecord(ps, tk, pass);
                 olAccs.RemoveAll(delegate (OlAcc x) { return string.Equals(x.Pseudo, ps, StringComparison.OrdinalIgnoreCase); });
                 var ac = new OlAcc(); ac.Token = tk; ac.Pseudo = ps;
                 olAccs.Add(ac); olCur = olAccs.Count - 1;
@@ -15703,8 +15772,9 @@ partial class Canvas
     {
         string priv = olMe != null ? Js.S(olMe, "privacy") : null;
         Txt(g, "Photo et confidentialité", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 28;
-        OlBtn(g, new Rectangle(x, y, 100, 32), "Privé", delegate { OlPatch("{\"privacy\":\"private\"}"); }, priv != "public");
-        OlBtn(g, new Rectangle(x + 106, y, 100, 32), "Public", delegate { OlPatch("{\"privacy\":\"public\"}"); }, priv == "public");
+        OlBtn(g, new Rectangle(x, y, 150, 32), "Changer la photo", delegate { OlPickAvatar(); }, false);
+        OlBtn(g, new Rectangle(x + 158, y, 100, 32), "Privé", delegate { OlPatch("{\"privacy\":\"private\"}"); }, priv != "public");
+        OlBtn(g, new Rectangle(x + 264, y, 100, 32), "Public", delegate { OlPatch("{\"privacy\":\"public\"}"); }, priv == "public");
         y += 48;
         if (olDraftAv != null || olDraftBn != null)
         {
@@ -15740,9 +15810,24 @@ partial class Canvas
     void DrawOlAccount(Graphics g, Rectangle a)
     {
         int w = Math.Min(560, a.Width - 40), x = OlColX(a, w), y = a.Y + 20 - olSy;
+        if (olGate)
+        {
+            Txt(g, "Première étape : ton compte PLauncher Online", fT, cText, new RectangleF(x, y, w, 30), sfLM); y += 34;
+            string intro = OlLogged ? "Compte prêt ! Note ton code de secours, la détection de tes jeux démarre juste après."
+                                    : "Crée ton compte (ou connecte-toi si tu en as déjà un). Ensuite, PLauncher détecte automatiquement les jeux installés sur ce PC.";
+            int ih = OlTextH(g, intro, fN, w);
+            Txt(g, intro, fN, cSub, new RectangleF(x, y, w, ih + 4), sfLW); y += ih + 16;
+            if (OlLogged)
+            {
+                if (olRecovery != null) y = OlRecoveryBox(g, x, y, w);
+                else BeginInvoke((Action)OlGateDone);
+                olMax = Math.Max(0, y + olSy - a.Bottom + 24);
+                return;
+            }
+        }
         if (!OlLogged || olAdding)
         {
-            Txt(g, olAdding ? "Ajouter un compte" : "Compte Online", fT, cText, new RectangleF(x, y, w, 30), sfLM); y += 34;
+            if (!olGate) { Txt(g, olAdding ? "Ajouter un compte" : "Compte Online", fT, cText, new RectangleF(x, y, w, 30), sfLM); y += 34; }
             Txt(g, "Un compte par appareil.", fS, cSub, new RectangleF(x, y, w, 20), sfLM); y += 30;
             OlFld(g, new Rectangle(x, y, w, 36), 0, "Pseudo", false); y += 44;
             OlFld(g, new Rectangle(x, y, w, 36), 1, "Mot de passe (8 caractères minimum)", true); y += 44;
@@ -15765,6 +15850,11 @@ partial class Canvas
             }
             if (olRecovery != null) y = OlRecoveryBox(g, x, y, w);
             if (olAdding) { OlBtn(g, new Rectangle(x, y, 120, 34), "Annuler", delegate { olAdding = false; olMsg = null; }, false); y += 44; }
+            if (olGate && olGateOff)
+            {
+                Txt(g, "Pas de connexion ? Tu pourras créer ton compte plus tard depuis l'onglet Online.", fS, cSub, new RectangleF(x, y, w, 20), sfLM); y += 26;
+                OlBtn(g, new Rectangle(x, y, 260, 34), "Continuer hors ligne", delegate { OlGateDone(); }, false); y += 44;
+            }
             olMax = Math.Max(0, y + olSy - a.Bottom + 24);
             return;
         }
@@ -15781,7 +15871,7 @@ partial class Canvas
         Txt(g, olRecovery, fT, Gold, new RectangleF(x + 14, y + 30, w - 28, 30), sfLM);
         string code = olRecovery;
         OlBtn(g, new Rectangle(x + 14, y + 60, 110, 28), "Copier", delegate { try { Clipboard.SetText(code); } catch { } }, false);
-        OlBtn(g, new Rectangle(x + 132, y + 60, 160, 28), "J'ai noté le code", delegate { olRecovery = null; }, true);
+        OlBtn(g, new Rectangle(x + 132, y + 60, olGate ? 230 : 160, 28), olGate ? "J'ai noté le code, continuer" : "J'ai noté le code", delegate { olRecovery = null; if (olGate) OlGateDone(); }, true);
         return y + 108;
     }
 
@@ -17041,7 +17131,7 @@ partial class Canvas
         string rel = Js.S(P, "relation");
         bool pub = Js.S(P, "privacy") == "public";
         int by = ty + 142, bx = x + 140;
-        if (self) OlBtn(g, new Rectangle(bx, by, 170, 28), "Changer la photo", delegate { OlPickAvatar(); }, true);
+        if (self) OlBtn(g, new Rectangle(bx, by, 170, 28), "Modifier mon profil", delegate { OlSetSub(3); }, true);
         else
         {
             if (rel == "none") { OlBtn(g, new Rectangle(bx, by, 150, 28), pub ? "Suivre" : "Demander à suivre", delegate { OlProfRel("follow"); }, true); bx += 158; }
@@ -17276,7 +17366,7 @@ class Host : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        try { RegisterHotKey(Handle, 0x7101, 6, 0x77); } catch { }   // Ctrl + Shift + F8
+        if (!Canvas.Sim) try { RegisterHotKey(Handle, 0x7101, 6, 0x77); } catch { }   // Ctrl + Shift + F8
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
@@ -17336,6 +17426,7 @@ static class Program
         }
         // one instance only (after a self-update the new exe waits for the old one to exit)
         System.Threading.Mutex mx = null;
+        if (!Canvas.Sim)
         try
         {
             mx = new System.Threading.Mutex(false, "Local\\PLauncher_SingleInstance");
@@ -17352,12 +17443,13 @@ static class Program
         catch { }
         try { SetProcessDPIAware(); } catch { }
         Application.EnableVisualStyles();
+        if (Canvas.Sim) try { Directory.CreateDirectory(Canvas.DataDir); } catch { }
         if (!Lang.Chosen()) Lang.Ask();
         float k = 1f;
         try { using (var gd = Graphics.FromHwnd(IntPtr.Zero)) k = Math.Max(1f, gd.DpiX / 96f); } catch { }
         var f = new Host();
         f.AutoScaleMode = AutoScaleMode.None;
-        f.Text = "PLauncher";
+        f.Text = Canvas.Sim ? "PLauncher — SIMULATION (session vierge)" : "PLauncher";
         f.ClientSize = new Size((int)(1100 * k), (int)(680 * k));
         f.MinimumSize = new Size((int)(720 * k), (int)(540 * k));
         f.StartPosition = FormStartPosition.CenterScreen;
