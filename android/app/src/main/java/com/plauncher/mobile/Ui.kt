@@ -58,7 +58,7 @@ class Ui(val ctx: Context) {
 
     fun tv(t: String, size: Float, color: Int, bold: Boolean): TextView {
         val v = TextView(ctx)
-        v.text = t
+        v.text = Lang.t(t)
         v.textSize = size
         v.setTextColor(color)
         if (bold) v.setTypeface(null, Typeface.BOLD)
@@ -104,7 +104,7 @@ class Ui(val ctx: Context) {
 
     fun field(hint: String, text: String): EditText {
         val e = EditText(ctx)
-        e.hint = hint
+        e.hint = Lang.t(hint)
         e.setText(text)
         e.setTextColor(Pal.txt)
         e.setHintTextColor(Pal.sub)

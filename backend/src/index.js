@@ -21,6 +21,10 @@ async function rate(env, key, limit, windowMs) {
   await env.DB.prepare('UPDATE rate SET n=n+1 WHERE k=?').bind(key).run();
   return true;
 }
+async function rateLeft(env, key, limit, windowMs) {         // lecture seule : ne consomme rien
+  const r = await env.DB.prepare('SELECT n, win_start FROM rate WHERE k=?').bind(key).first();
+  return !r || now() - r.win_start > windowMs || r.n < limit;
+}
 async function body(req) { try { return await req.json(); } catch { return {}; } }
 const adminMap = env => { try { const o = JSON.parse(env.ADMIN_USERS || '{}'); const m = {}; for (const k in o) m[pseudoKey(k)] = o[k]; return m; } catch { return {}; } };
 
@@ -838,8 +842,10 @@ async function banner(req, env, me, m, b) {
   if (m === 'PUT' && !b) {
     const buf = await req.arrayBuffer();
     if (buf.byteLength < 16 || buf.byteLength > 100000 || sniff(buf) !== 'image/jpeg') return err(400, 'bad_banner');
-    if (!(await rate(env, 'banner:' + me.id, 3, DAY))) return err(429, 'banner_daily');
+    const free = isAdminName(env, me.pseudo);                  // l'admin n'a aucune limite
+    if (!free && !(await rateLeft(env, 'banner:' + me.id, 3, DAY))) return err(429, 'banner_daily');
     await env.DB.prepare('UPDATE users SET banner=? WHERE id=?').bind(toB64(buf), me.id).run();
+    if (!free) await rate(env, 'banner:' + me.id, 3, DAY);     // le quota ne compte que les changements réellement enregistrés
     return json({ ok: true });
   }
   if (m === 'GET' && b) {
@@ -853,9 +859,11 @@ async function avatar(req, env, me, m, b) {
   if (m === 'PUT' && !b) {
     const buf = await req.arrayBuffer();
     if (buf.byteLength < 16 || buf.byteLength > 40000 || sniff(buf) !== 'image/jpeg') return err(400, 'bad_avatar');
-    if (!(await rate(env, 'avatar:' + me.id, 1, DAY))) return err(429, 'avatar_daily');   // une photo de profil par jour
+    const free = isAdminName(env, me.pseudo);                  // l'admin n'a aucune limite
+    if (!free && !(await rateLeft(env, 'avatar:' + me.id, 1, DAY))) return err(429, 'avatar_daily');   // une photo de profil par jour
     let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
     await env.DB.prepare('UPDATE users SET avatar=? WHERE id=?').bind(btoa(s), me.id).run();
+    if (!free) await rate(env, 'avatar:' + me.id, 1, DAY);
     return json({ ok: true });
   }
   if (m === 'GET' && b) {

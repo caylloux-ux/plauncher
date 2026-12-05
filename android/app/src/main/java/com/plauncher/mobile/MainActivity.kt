@@ -96,7 +96,7 @@ class MainActivity : Activity() {
     private lateinit var onl: OnlineUi
 
     private fun dp(v: Int): Int = ui.dp(v)
-    private fun toast(t: String) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show() }
+    private fun toast(t: String) { Toast.makeText(this, Lang.t(t), Toast.LENGTH_SHORT).show() }
     private fun clock(ts: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts * 1000))
     private fun myName(): String = if (st.name.isEmpty()) "Téléphone" else st.name
 
@@ -109,6 +109,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         st = Store(this)
+        Lang.init(this)
         ui = Ui(this)
         onl = OnlineUi(this, ui, REQ_OPIC)
         Icons.init(this, st)
@@ -194,6 +195,18 @@ class MainActivity : Activity() {
         applyBg()
         show(if (st.linked() || rooms.isNotEmpty()) 0 else 4)
         checkUpdate(true)
+        if (!Lang.chosen()) askLang()
+    }
+
+    private fun askLang() {
+        AlertDialog.Builder(this)
+            .setTitle("Langue / Language")
+            .setCancelable(false)
+            .setItems(arrayOf("Français", "English")) { _, w ->
+                Lang.set(w == 1)
+                recreate()
+            }
+            .show()
     }
 
     override fun onResume() {
@@ -611,7 +624,7 @@ class MainActivity : Activity() {
         }
         ad.items = list
         ad.notifyDataSetChanged()
-        countT?.text = "" + list.size + " / " + l.games.size + " jeux · tri : " + sortName()
+        countT?.text = Lang.t("" + list.size + " / " + l.games.size + " jeux · tri : " + sortName())
         val chips = chipHolder ?: return
         chips.removeAllViews()
         fun add(c: TextView) {
@@ -791,7 +804,7 @@ class MainActivity : Activity() {
         col.addView(ui.tv("Note", 15f, Pal.gold, true), ui.params(18))
         val note = EditText(this)
         note.setText(g.note)
-        note.hint = "Une note sur ce jeu…"
+        note.hint = Lang.t("Une note sur ce jeu…")
         note.setTextColor(Pal.txt)
         note.setHintTextColor(Pal.sub)
         note.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -830,12 +843,12 @@ class MainActivity : Activity() {
     private fun askTag(g: Game) {
         val e = EditText(this)
         e.setSingleLine(true)
-        e.hint = "Nouveau tag"
+        e.hint = Lang.t("Nouveau tag")
         AlertDialog.Builder(this)
-            .setTitle("Ajouter un tag")
+            .title("Ajouter un tag")
             .setView(e)
-            .setPositiveButton("Ajouter") { _, _ -> addTag(g, e.text.toString()) }
-            .setNegativeButton("Annuler", null)
+            .pos("Ajouter") { _, _ -> addTag(g, e.text.toString()) }
+            .neg("Annuler", null)
             .show()
     }
 
@@ -925,6 +938,13 @@ class MainActivity : Activity() {
             st.name = name.text.toString().trim().replace("\n", " ")
             toast("Pseudo enregistré")
         }, ui.params(8))
+
+        section(col, "Langue")
+        val lr = LinearLayout(this)
+        lr.orientation = LinearLayout.HORIZONTAL
+        lr.addView(ui.chip("Français", !Lang.en, Pal.card2) { if (Lang.en) { Lang.set(false); recreate() } })
+        lr.addView(ui.chip("English", Lang.en, Pal.card2) { if (!Lang.en) { Lang.set(true); recreate() } }, ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8, 0))
+        col.addView(lr, ui.params(6))
 
         section(col, "Application")
         col.addView(ui.tv("PLauncher Android " + curName() + " (build " + curBuild() + ") · protocole 1", 12f, Pal.sub, false), ui.params(6))
@@ -1074,7 +1094,7 @@ class MainActivity : Activity() {
             return
         }
         updBar.visibility = View.VISIBLE
-        updBar.text = if (updReady) "Mise à jour prête (build " + i.build + ") : toucher pour installer" else "Mise à jour disponible (build " + i.build + ") : toucher pour télécharger"
+        updBar.text = Lang.t(if (updReady) "Mise à jour prête (build " + i.build + ") : toucher pour installer" else "Mise à jour disponible (build " + i.build + ") : toucher pour télécharger")
     }
 
     private fun onUpdClick() {
@@ -1083,7 +1103,7 @@ class MainActivity : Activity() {
             Updater.install(this, Updater.apkFile(this))
         } else if (!updBusy) {
             updBusy = true
-            updBar.text = "Téléchargement…"
+            updBar.text = Lang.t("Téléchargement…")
             Thread {
                 val ok = Updater.download(this, i)
                 h.post {
@@ -1119,16 +1139,16 @@ class MainActivity : Activity() {
             row.setOnClickListener { openConv(r) }
             row.setOnLongClickListener {
                 AlertDialog.Builder(this)
-                    .setTitle("Quitter « " + r.label + " » ?")
-                    .setMessage("L'historique local de ce groupe sera effacé sur ce téléphone.")
-                    .setPositiveButton("Quitter") { _, _ ->
+                    .title("Quitter « " + r.label + " » ?")
+                    .msg("L'historique local de ce groupe sera effacé sur ce téléphone.")
+                    .pos("Quitter") { _, _ ->
                         rooms.remove(r)
                         st.deleteMsgs(r.rid)
                         logs.remove(r.rid)
                         st.saveRooms(rooms)
                         show(2)
                     }
-                    .setNegativeButton("Annuler", null)
+                    .neg("Annuler", null)
                     .show()
                 true
             }
@@ -1157,9 +1177,9 @@ class MainActivity : Activity() {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("code", r.code))
                 AlertDialog.Builder(this)
-                    .setTitle("Groupe créé")
-                    .setMessage("Code copié : " + r.code + "\nEnvoie-le à tes amis.")
-                    .setPositiveButton("OK", null)
+                    .title("Groupe créé")
+                    .msg("Code copié : " + r.code + "\nEnvoie-le à tes amis.")
+                    .pos("OK", null)
                     .show()
                 show(2)
             }

@@ -92,7 +92,7 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
     }
 
     private fun dp(v: Int): Int = ui.dp(v)
-    private fun toast(t: String) { Toast.makeText(act, t, Toast.LENGTH_SHORT).show() }
+    private fun toast(t: String) { Toast.makeText(act, Lang.t(t), Toast.LENGTH_SHORT).show() }
     private fun logged(): Boolean = OApi.token.isNotEmpty()
     private fun myName(): String = sp.getString("pseudo", "") ?: ""
     private fun device(): String {
@@ -429,9 +429,9 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
             }, ui.params(8))
             col.addView(ui.btn("Créer un compte", false) {
                 val pol = "Politique de modération Online\n\n• Les publications sont analysées avant d'être affichées ; celles jugées problématiques sont examinées par l'équipe.\n• Un appareil = un compte. Un compte banni perd l'accès à l'Online et son pseudo est réservé.\n• Les nouveaux comptes sont privés par défaut.\n\nAccepter pour créer le compte ?"
-                AlertDialog.Builder(act).setTitle("PLauncher Online").setMessage(pol)
-                    .setPositiveButton("Accepter") { _, _ -> doAuth("/v1/register", fp.text.toString().trim(), fw.text.toString(), msg, true) }
-                    .setNegativeButton("Annuler", null).show()
+                AlertDialog.Builder(act).title("PLauncher Online").msg(pol)
+                    .pos("Accepter") { _, _ -> doAuth("/v1/register", fp.text.toString().trim(), fw.text.toString(), msg, true) }
+                    .neg("Annuler", null).show()
             }, ui.params(8))
             val f = ui.tv("Mot de passe oublié ?", 13f, Pal.sub, false)
             f.setPadding(0, dp(12), 0, dp(12))
@@ -442,7 +442,7 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
                 val pseudo = fp.text.toString().trim()
                 val o = JSONObject()
                 o.put("pseudo", pseudo); o.put("recovery_code", fc.text.toString().trim()); o.put("new", fw.text.toString())
-                msg.text = "Récupération…"
+                msg.text = Lang.t("Récupération…")
                 OApi.call("POST", "/v1/recover", o) { code, r -> finishAuth(code, r, pseudo, msg, true) }
             }, ui.params(8))
             col.addView(ui.tv("Mets le nouveau mot de passe dans le champ du haut.", 12f, Pal.sub, false), ui.params(6))
@@ -451,10 +451,10 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
     }
 
     private fun doAuth(path: String, pseudo: String, pass: String, msg: TextView, create: Boolean) {
-        if (pseudo.isEmpty() || pass.isEmpty()) { msg.text = "Pseudo et mot de passe requis."; return }
+        if (pseudo.isEmpty() || pass.isEmpty()) { msg.text = Lang.t("Pseudo et mot de passe requis."); return }
         if (busy) return
         busy = true
-        msg.text = "Connexion…"
+        msg.text = Lang.t("Connexion…")
         val o = JSONObject()
         o.put("pseudo", pseudo); o.put("password", pass); o.put("device", device())
         if (create) o.put("privacy", "private")
@@ -471,13 +471,13 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
             meJ = null; shopJ = null; feedCache.clear(); sub = 0
             val rc = r?.s("recovery_code") ?: ""
             if (showCode && rc.isNotEmpty()) {
-                AlertDialog.Builder(act).setTitle("Code de secours").setMessage("Note ce code : il sert à récupérer ton compte si tu oublies ton mot de passe.\n\n" + rc)
-                    .setPositiveButton("J'ai noté le code", null).show()
+                AlertDialog.Builder(act).title("Code de secours").msg("Note ce code : il sert à récupérer ton compte si tu oublies ton mot de passe.\n\n" + rc)
+                    .pos("J'ai noté le code", null).show()
             }
             host?.removeAllViews()
             show(host!!)
         } else {
-            msg.text = OApi.err(code, r)
+            msg.text = Lang.t(OApi.err(code, r))
         }
     }
 
@@ -572,7 +572,7 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
         val lab = ui.btn("Photo " + pendImgs.size + "/" + maxImg, false) { }
         pendLabel = lab
         lab.setOnClickListener {
-            if (pendImgs.size >= maxImg) { pendImgs.clear(); lab.text = "Photo 0/" + maxImg }
+            if (pendImgs.size >= maxImg) { pendImgs.clear(); lab.text = Lang.t("Photo 0/" + maxImg) }
             else { pickMode = 0; pickImage() }
         }
         row.addView(lab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -582,10 +582,10 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
             if (text.isEmpty()) { toast("Écris quelque chose."); return@btn }
             val link = if (lf != null) lf.text.toString().trim() else ""
             if (link.isNotEmpty()) {
-                AlertDialog.Builder(act).setTitle("Avertissement - Mods")
-                    .setMessage("PLauncher n'héberge, ne vérifie et ne distribue aucun mod ni fichier. Tu es seul responsable du contenu et du lien (droits d'auteur, conditions des jeux concernés). N'envoie jamais de fichiers piratés ou protégés.\n\nTu confirmes ?")
-                    .setPositiveButton("Je confirme") { _, _ -> publish(text, link, et, lf) }
-                    .setNegativeButton("Annuler", null).show()
+                AlertDialog.Builder(act).title("Avertissement - Mods")
+                    .msg("PLauncher n'héberge, ne vérifie et ne distribue aucun mod ni fichier. Tu es seul responsable du contenu et du lien (droits d'auteur, conditions des jeux concernés). N'envoie jamais de fichiers piratés ou protégés.\n\nTu confirmes ?")
+                    .pos("Je confirme") { _, _ -> publish(text, link, et, lf) }
+                    .neg("Annuler", null).show()
             } else publish(text, "", et, lf)
         }, ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 8, 0).also { it.weight = 1f })
         box.addView(row, ui.params(8))
@@ -693,7 +693,7 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
                 if (code == 200) {
                     liked = r?.optBoolean("liked", false) ?: false
                     likes += if (liked) 1 else -1
-                    lk.text = "J'aime  " + likes
+                    lk.text = Lang.t("J'aime  " + likes)
                     lk.background = ui.shape(if (liked) Pal.gold else Pal.card2, 12)
                     lk.setTextColor(if (liked) Pal.dark else Pal.txt)
                     feedCache.clear()
@@ -759,9 +759,9 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
         if (u == null || u.scheme != "https") return
         val msg = "Tu vas quitter PLauncher pour ouvrir un lien externe :\n\n" + url + "\n\n" +
             (if (strong) "PLauncher ne vérifie pas ce lien ni les fichiers qu'il contient et n'est pas responsable de son contenu. Un mod peut être contraire aux règles d'un jeu ou contenir des programmes dangereux : continue à tes propres risques.\n\n" else "") + "Ouvrir le lien ?"
-        AlertDialog.Builder(act).setTitle("Lien externe").setMessage(msg)
-            .setPositiveButton("Ouvrir") { _, _ -> try { act.startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e: Exception) { } }
-            .setNegativeButton("Annuler", null).show()
+        AlertDialog.Builder(act).title("Lien externe").msg(msg)
+            .pos("Ouvrir") { _, _ -> try { act.startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e: Exception) { } }
+            .neg("Annuler", null).show()
     }
 
     // ---------- pastilles, avatars ----------
@@ -864,7 +864,7 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
                 val max = if (isModder()) 3 else 1
                 if (pendImgs.size >= max) pendImgs.clear()
                 pendImgs.add(data)
-                pendLabel?.text = "Photo " + pendImgs.size + "/" + max
+                pendLabel?.text = Lang.t("Photo " + pendImgs.size + "/" + max)
             }
         } catch (e: Exception) {
             toast("Image illisible.")
@@ -1368,7 +1368,7 @@ class OnlineUi(private val act: Activity, private val ui: Ui, private val pickRe
                 shopJ = null
                 val tier = if (cls in tierName.indices) tierName[cls] else ""
                 val msg = itemName(id) + "\nRareté : " + tier + (if (refund > 0) "\n\nDéjà possédé : " + refund + " points rendus." else "")
-                AlertDialog.Builder(act).setTitle(chestName[ci]).setMessage(msg).setPositiveButton("OK") { _, _ -> if (alive && sub == 5) go(5) }.show()
+                AlertDialog.Builder(act).title(chestName[ci]).msg(msg).pos("OK") { _, _ -> if (alive && sub == 5) go(5) }.show()
             } else toast(OApi.err(code, r))
         }
     }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("PLauncher")]
 [assembly: AssemblyDescription("Launcher de jeux et d'applications")]
 [assembly: AssemblyCopyright("PLauncher")]
-[assembly: AssemblyVersion("0.5.0.0")]
-[assembly: AssemblyFileVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.5.2.0")]
+[assembly: AssemblyFileVersion("0.5.2.0")]
 
 class App
 {
@@ -402,7 +402,7 @@ partial class Canvas : Control
 
     void Txt(Graphics g, string s, Font f, Color c, RectangleF r, StringFormat sf)
     {
-        using (var b = new SolidBrush(c)) g.DrawString(s, f, b, r, sf);
+        using (var b = new SolidBrush(c)) g.DrawString(Lang.T(s), f, b, r, sf);
     }
 
     // ================= data =================
@@ -1041,6 +1041,7 @@ partial class Canvas : Control
         DrawParts(g);
         DrawPerfPick(g);
         DrawToast(g);
+        DrawDraftBar(g);
     }
 
     void Sh(Graphics g, GraphicsPath p)
@@ -1378,7 +1379,7 @@ partial class Canvas : Control
 
     void DrawHint(Graphics g, string text, int cx, int cy)
     {
-        var sz = g.MeasureString(text, fB);
+        var sz = Lang.MS(g, text, fB);
         var r = new Rectangle((int)(cx - sz.Width / 2 - 10), cy - 11, (int)sz.Width + 20, 22);
         using (var p = RA(r, 11))
         {
@@ -1657,6 +1658,7 @@ partial class Canvas : Control
         Txt(g, "0 s", fS, cSub, new RectangleF(tx0 - 8, ty + 12, 40, 16), sfLM);
         Txt(g, "5 s", fS, cSub, new RectangleF(tx1 - 32, ty + 12, 40, 16), sfRM);
         Txt(g, "Options", fB, cText, new RectangleF(ix, y0 + 142, iw, 20), sfLM);
+        DrawLangSwitch(g);
 
         Txt(g, "Mise à jour", fB, cText, new RectangleF(ix, y0 + 930, iw - 140, 20), sfLM);
         using (var p = RA(rChkBtn, 8))
@@ -1947,6 +1949,7 @@ partial class Canvas : Control
         if (pa != null && pa != hov) Go(pa, 1f);
         if (e.Button == MouseButtons.Left)
         {
+            if (DraftBarClick(e.Location)) return;
             int hb = HitBtn(e.Location);
             if (setOpen && hb != 5) { HandleSettingsClick(e.Location); return; }
             if (linkOpen && hb == 0)
@@ -2349,6 +2352,7 @@ partial class Canvas : Control
         rUpd = new Rectangle(ix, y0 + 954, iw, 56);
         rChkBtn = new Rectangle(ix + iw - 132, y0 + 927, 132, 24);
         rSwDark = new Rectangle(x + w - 16 - 44, y0 + 168, 44, 26);
+        rLang = new Rectangle(ix + iw - 88, y0 + 138, 88, 24);
         rSwSort = new Rectangle(x + w - 16 - 44, y0 + 206, 44, 26);
         rSwStart = new Rectangle(x + w - 16 - 44, y0 + 244, 44, 26);
         rSwUsb = new Rectangle(x + w - 16 - 44, y0 + 282, 44, 26);
@@ -2406,8 +2410,8 @@ partial class Canvas : Control
         if (updBusy) return;
         using (var d = new OpenFileDialog())
         {
-            d.Title = "Choisis le nouveau PLauncher.cs";
-            d.Filter = "Code C# (*.cs)|*.cs";
+            d.Title = Lang.T("Choisis le nouveau PLauncher.cs");
+            d.Filter = Lang.T("Code C# (*.cs)|*.cs");
             if (d.ShowDialog() == DialogResult.OK) StartUpdate(d.FileName);
         }
     }
@@ -2426,7 +2430,7 @@ partial class Canvas : Control
         string nv = Rx1(text, "const string Ver = \"([^\"]+)\"");
         Version vn, vc;
         if (nv != null && Version.TryParse(nv, out vn) && Version.TryParse(Ver, out vc) && vn < vc &&
-            MessageBox.Show("Ce fichier est la v" + nv + ", plus ancienne que ta v" + Ver + ".\nInstaller quand même ?", "PLauncher",
+            Lang.Show("Ce fichier est la v" + nv + ", plus ancienne que ta v" + Ver + ".\nInstaller quand même ?", "PLauncher",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         { SetUpd("Mise à jour annulée.", false); return; }
         updTo = nv;
@@ -2446,8 +2450,8 @@ partial class Canvas : Control
             if (!updAuto)
                 using (var dlg = new OpenFileDialog())
                 {
-                    dlg.Title = "Version développeur : indique ton fichier PLauncherDev.cs (sinon la mise à jour est annulée)";
-                    dlg.Filter = "PLauncherDev.cs|PLauncherDev.cs";
+                    dlg.Title = Lang.T("Version développeur : indique ton fichier PLauncherDev.cs (sinon la mise à jour est annulée)");
+                    dlg.Filter = Lang.T("PLauncherDev.cs|PLauncherDev.cs");
                     if (dlg.ShowDialog() == DialogResult.OK) picked = dlg.FileName;
                 }
             if (picked == null) { SetUpd("Mise à jour annulée : PLauncherDev.cs introuvable (ta version développeur est conservée).", true); return; }
@@ -2540,11 +2544,11 @@ partial class Canvas : Control
             if (n == 0) sb.Append(output.Length > 400 ? output.Substring(0, 400) : output);
             SetUpd("Échec de la compilation, rien n'a été modifié.", true);
             try { File.Delete(outExe); } catch { }
-            MessageBox.Show("La compilation a échoué. Ton launcher actuel n'a pas été modifié.\n\n" + sb, "PLauncher",
+            Lang.Show("La compilation a échoué. Ton launcher actuel n'a pas été modifié.\n\n" + sb, "PLauncher",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (!auto && MessageBox.Show("Compilation réussie" + (updTo != null ? " (v" + Ver + " → v" + updTo + ")" : "") + ".\nInstaller la mise à jour et redémarrer PLauncher ?", "PLauncher",
+        if (!auto && Lang.Show("Compilation réussie" + (updTo != null ? " (v" + Ver + " → v" + updTo + ")" : "") + ".\nInstaller la mise à jour et redémarrer PLauncher ?", "PLauncher",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             SetUpd("Mise à jour annulée.", false);
@@ -2570,7 +2574,7 @@ partial class Canvas : Control
         catch
         {
             SetUpd("Installation impossible (dossier protégé ?).", true);
-            MessageBox.Show("Impossible de remplacer PLauncher.exe. Vérifie qu'il est dans un dossier où tu peux écrire " +
+            Lang.Show("Impossible de remplacer PLauncher.exe. Vérifie qu'il est dans un dossier où tu peux écrire " +
                             "(pas Program Files). Ton launcher actuel est intact.", "PLauncher",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
             try { File.Delete(newExe); } catch { }
@@ -2778,6 +2782,7 @@ partial class Canvas : Control
         if (lite) { LiteSetClick(pt); return; }
         if (!rSet.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; Invalidate(); return; }
         if (rSegA.Contains(pt)) shrink = false;
+        else if (rLang.Contains(pt)) { Lang.Set(pt.X >= rLang.X + rLang.Width / 2); Relayout(); }
         else if (rSegB.Contains(pt)) shrink = true;
         else if (rSwBar.Contains(pt)) showBar = !showBar;
         else if (rSwWheel.Contains(pt)) wheelTrans = !wheelTrans;
@@ -3246,7 +3251,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.5.0";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.5.2";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -4293,12 +4298,12 @@ partial class Canvas
         catch { }
         if (rows.Count == 0)
         {
-            MessageBox.Show("Aucune session enregistrée pour « " + a.Label + " ».\n\nLe suivi (paramètres → Suivi des performances) mesure les programmes lancés depuis PLauncher. " +
+            Lang.Show("Aucune session enregistrée pour « " + a.Label + " ».\n\nLe suivi (paramètres → Suivi des performances) mesure les programmes lancés depuis PLauncher. " +
                             "Les jeux lancés via Steam ou Epic ne sont pas suivis.", "PLauncher", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var f = new Form();
-        f.Text = "Historique — " + a.Label;
+        f.Text = Lang.T("Historique — ") + a.Label;
         f.StartPosition = FormStartPosition.CenterParent;
         f.ClientSize = new Size((int)(700 * ds), (int)(340 * ds));
         try { f.Icon = FindForm().Icon; } catch { }
@@ -4306,7 +4311,7 @@ partial class Canvas
         lv.Dock = DockStyle.Fill; lv.View = View.Details; lv.FullRowSelect = true; lv.GridLines = true;
         string[] cols = { "Date", "Durée", "RAM moy.", "RAM max", "CPU moy.", "GPU moy.", "Verdict" };
         int[] ws = { 120, 80, 80, 80, 80, 80, 200 };
-        for (int i = 0; i < cols.Length; i++) lv.Columns.Add(cols[i], (int)(ws[i] * ds));
+        for (int i = 0; i < cols.Length; i++) lv.Columns.Add(Lang.T(cols[i]), (int)(ws[i] * ds));
         for (int i = rows.Count - 1; i >= 0; i--)
         {
             var r = rows[i];
@@ -4318,8 +4323,8 @@ partial class Canvas
             it.SubItems.Add(ram + " Mo");
             it.SubItems.Add(rmax + " Mo");
             it.SubItems.Add(cpu + " %");
-            it.SubItems.Add(r[6] == "-" ? "n/d" : r[6] + " %");
-            it.SubItems.Add(r[7]);
+            it.SubItems.Add(r[6] == "-" ? Lang.T("n/d") : r[6] + " %");
+            it.SubItems.Add(Lang.T(r[7]));
             lv.Items.Add(it);
         }
         f.Controls.Add(lv);
@@ -4394,8 +4399,8 @@ partial class Canvas
     {
         using (var d = new OpenFileDialog())
         {
-            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif|Tous les fichiers|*.*";
-            d.Title = "Image de fond";
+            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif|Tous les fichiers|*.*");
+            d.Title = Lang.T("Image de fond");
             if (d.ShowDialog() == DialogResult.OK) SetBg(d.FileName);
         }
     }
@@ -4932,7 +4937,7 @@ partial class Canvas
         Txt(g, text, fT, on || hot ? cText : cSub, r, sfCM);
         if (on)
         {
-            var sz = g.MeasureString(text, fT);
+            var sz = Lang.MS(g, text, fT);
             using (var b = new SolidBrush(Gold)) g.FillRectangle(b, r.X + (r.Width - sz.Width) / 2f + 2, r.Bottom - 3, Math.Max(10f, sz.Width - 4), 3);
         }
     }
@@ -5329,7 +5334,7 @@ partial class Canvas
 
     void SetAvatar(string f)
     {
-        if (OlOn && OlLogged) { OlUploadAvatarFile(f, true); return; }   // un seul profil : la photo du compte Online
+        if (OlOn && OlLogged) { OlUploadAvatarFile(f, false); return; }   // un seul profil : la photo du compte Online
         try
         {
             Bitmap src;
@@ -5458,7 +5463,7 @@ partial class Canvas
 
     static float MeasW(string s, Font f)
     {
-        try { return mg.MeasureString(s, f, 4000, sfLM).Width; }
+        try { return Lang.MS(mg, s, f, 4000, sfLM).Width; }
         catch { return s.Length * 7f; }
     }
 
@@ -5796,6 +5801,44 @@ partial class Canvas
         toastTimer.Stop();
         toastTimer.Start();
         Invalidate();
+    }
+
+    // ---------- barre rouge : photo / bannière préparées mais pas encore validées ----------
+    Rectangle rDraftBar, rDraftOk, rDraftNo;
+
+    bool DraftOn() { return OlOn && OlLogged && (olDraftAv != null || olDraftBn != null); }
+
+    bool DraftBarClick(Point pt)
+    {
+        if (rDraftBar.IsEmpty || !DraftOn() || !rDraftBar.Contains(pt)) return false;
+        if (rDraftOk.Contains(pt)) OlCommitDrafts();
+        else if (rDraftNo.Contains(pt)) { olDraftAv = null; olDraftBn = null; olMsg = null; }
+        Invalidate();
+        return true;
+    }
+
+    void DrawDraftBar(Graphics g)
+    {
+        if (!DraftOn()) { rDraftBar = Rectangle.Empty; rDraftOk = Rectangle.Empty; rDraftNo = Rectangle.Empty; return; }
+        int mainW = Math.Max(200, VW - sideW);
+        int w = Math.Min(640, mainW - 2 * M), h = 58;
+        var r = new Rectangle(Math.Max(M, (mainW - w) / 2), navH + 10, w, h);
+        rDraftBar = r;
+        string what = (olDraftAv != null ? Lang.T("photo") : "") + (olDraftAv != null && olDraftBn != null ? " + " : "") + (olDraftBn != null ? Lang.T("bannière") : "");
+        using (var p = RA(r, 8))
+        {
+            Sh(g, p);
+            using (var b = new SolidBrush(Color.FromArgb(205, 45, 45))) g.FillPath(b, p);
+            using (var pen = new Pen(Color.FromArgb(255, 200, 200), 1.5f)) g.DrawPath(pen, p);
+        }
+        Txt(g, "Modifications non validées : " + what, fB, Color.White, new RectangleF(r.X + 14, r.Y + 6, r.Width - 250, 24), sfLM);
+        Txt(g, "Rien n'est enregistré tant que tu ne valides pas.", fS, Color.FromArgb(255, 225, 225), new RectangleF(r.X + 14, r.Y + 30, r.Width - 250, 20), sfLM);
+        rDraftOk = new Rectangle(r.Right - 232, r.Y + 13, 140, 32);
+        rDraftNo = new Rectangle(r.Right - 84, r.Y + 13, 76, 32);
+        using (var p = RA(rDraftOk, 6)) using (var b = new SolidBrush(Color.White)) g.FillPath(b, p);
+        Txt(g, "Valider", fB, Color.FromArgb(170, 30, 30), rDraftOk, sfCM);
+        using (var p = RA(rDraftNo, 6)) using (var pen = new Pen(Color.White, 1.5f)) g.DrawPath(pen, p);
+        Txt(g, "Annuler", fB, Color.White, rDraftNo, sfCM);
     }
 
     void DrawToast(Graphics g)
@@ -6174,9 +6217,9 @@ partial class Canvas
         {
             using (var d = new SaveFileDialog())
             {
-                d.Filter = "Image PNG|*.png";
+                d.Filter = Lang.T("Image PNG|*.png");
                 d.FileName = "PLauncher-stats.png";
-                d.Title = "Enregistrer ma carte de stats";
+                d.Title = Lang.T("Enregistrer ma carte de stats");
                 if (d.ShowDialog() != DialogResult.OK) return;
                 cardBmp.Save(d.FileName, ImageFormat.Png);
                 shareMsg = "Image enregistrée : " + Path.GetFileName(d.FileName);
@@ -6991,9 +7034,9 @@ partial class Canvas
         string f;
         using (var d = new SaveFileDialog())
         {
-            d.Filter = "Profil PLauncher|*.plp";
+            d.Filter = Lang.T("Profil PLauncher|*.plp");
             d.FileName = "PLauncher-profil-" + DateTime.Now.ToString("yyyyMMdd") + ".plp";
-            d.Title = "Exporter mon profil";
+            d.Title = Lang.T("Exporter mon profil");
             if (d.ShowDialog() != DialogResult.OK) return;
             f = d.FileName;
         }
@@ -7037,8 +7080,8 @@ partial class Canvas
     {
         using (var d = new OpenFileDialog())
         {
-            d.Filter = "Profil PLauncher|*.plp|Tous les fichiers|*.*";
-            d.Title = "Importer un profil";
+            d.Filter = Lang.T("Profil PLauncher|*.plp|Tous les fichiers|*.*");
+            d.Title = Lang.T("Importer un profil");
             if (d.ShowDialog() == DialogResult.OK) ImportProfile(d.FileName);
         }
     }
@@ -8527,7 +8570,7 @@ partial class Canvas
         using (var sf = new StringFormat(StringFormat.GenericTypographic))
         {
             sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap;
-            return g.MeasureString(s, f, 100000, sf).Width;
+            return Lang.MS(g, s, f, 100000, sf).Width;
         }
     }
 
@@ -8712,10 +8755,10 @@ partial class Canvas
                 }
                 else
                 {
-                    SizeF sz = g.MeasureString(it.Txt, fN, bw - 24, sfLW);
+                    SizeF sz = Lang.MS(g, it.Txt, fN, bw - 24, sfLW);
                     int th = (int)Math.Ceiling(sz.Height);
                     int wd = (int)Math.Ceiling(sz.Width) + 24;
-                    if (it.Name) wd = Math.Max(wd, (int)Math.Ceiling(g.MeasureString(m.Name ?? "", fS).Width) + 24);
+                    if (it.Name) wd = Math.Max(wd, (int)Math.Ceiling(Lang.MS(g, m.Name ?? "", fS).Width) + 24);
                     it.W = Math.Max(64, Math.Min(bw, wd));
                     it.H = 8 + (it.Name ? 16 : 0) + th + 18;
                 }
@@ -9119,6 +9162,868 @@ partial class Canvas
             Txt(g, tp.Lvl >= 0 ? ConsTxt(tp) : "Consommation non mesurée", fS, cSub, new RectangleF(card.X + 12, card.Y + 24, card.Width - 20, 16), sfLM);
             Txt(g, VerdTxt(tp.Lvl), fS, VerdCol(tp.Lvl), new RectangleF(card.X + 12, card.Y + 40, card.Width - 20, 16), sfLM);
             y += 66;
+        }
+    }
+}
+
+
+// ================= language (FR / EN) : every visible text goes through Lang.T =================
+static class Lang
+{
+    public static bool En;
+    static readonly object lk = new object();
+    static readonly Dictionary<string, string> map = new Dictionary<string, string>();
+    static readonly List<KeyValuePair<string, string>> frags = new List<KeyValuePair<string, string>>();
+    static readonly HashSet<string> anch = new HashSet<string>();
+    static readonly Dictionary<string, string> cache = new Dictionary<string, string>();
+    static string FileP { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PLauncher", "lang.txt"); } }
+
+    static readonly string[] Pairs = {
+        "Launcher de jeux et d'applications", "Game and app launcher",
+        "Jamais", "Never",
+        "À l'instant", "Just now",
+        "+ Nouvelle bulle", "+ New bubble",
+        "Clair", "Light",
+        "Sombre", "Dark",
+        "Supprimer", "Delete",
+        "Aucun résultat", "No results",
+        "Glisse des fichiers ici (exe, raccourcis…)", "Drop files here (exe, shortcuts…)",
+        "Corbeille", "Trash",
+        "Clique pour sélectionner, glisse sur le launcher pour restaurer. Suppression auto après 1 h.", "Click to select, drag onto the launcher to restore. Auto-deleted after 1 h.",
+        " autres", " others",
+        "Vider la corbeille", "Empty trash",
+        "Taille des icônes", "Icon size",
+        "Pleine (défaut)", "Full (default)",
+        "Rapetissée", "Shrunk",
+        "Barre de la corbeille", "Trash bar",
+        "Palette transparente", "Transparent palette",
+        "Durée des animations", "Animation length",
+        "Mise à jour", "Update",
+        "Vérifier maintenant", "Check now",
+        "Compilation en cours…", "Compiling…",
+        "Glisse ici le nouveau PLauncher.cs", "Drop the new PLauncher.cs here",
+        "ou clique pour le choisir", "or click to choose it",
+        "Vérif", "Check",
+        "Choisis le nouveau PLauncher.cs", "Choose the new PLauncher.cs",
+        "Code C# (*.cs)|*.cs", "C# code (*.cs)|*.cs",
+        "Impossible de lire ce fichier.", "Can't read this file.",
+        "Ce fichier ne ressemble pas à PLauncher.cs.", "This file doesn't look like PLauncher.cs.",
+        ", plus ancienne que ta v", ", older than your v",
+        ".\nInstaller quand même ?", ".\nInstall anyway?",
+        "Ce fichier est la v", "This file is v",
+        "Mise à jour annulée.", "Update cancelled.",
+        "Compilateur .NET introuvable.", ".NET compiler not found.",
+        "Version développeur : indique ton fichier PLauncherDev.cs (sinon la mise à jour est annulée)", "Developer version: pick your PLauncherDev.cs file (otherwise the update is cancelled)",
+        "Mise à jour annulée : PLauncherDev.cs introuvable (ta version développeur est conservée).", "Update cancelled: PLauncherDev.cs not found (your developer version is kept).",
+        "Impossible de lancer le compilateur.", "Can't start the compiler.",
+        "Échec de la compilation, rien n'a été modifié.", "Compilation failed, nothing was changed.",
+        "La compilation a échoué. Ton launcher actuel n'a pas été modifié.\n\n", "Compilation failed. Your current launcher was not changed.\n\n",
+        ".\nInstaller la mise à jour et redémarrer PLauncher ?", ".\nInstall the update and restart PLauncher?",
+        "Compilation réussie", "Compilation succeeded",
+        "Installation impossible (dossier protégé ?).", "Can't install (protected folder?).",
+        "Impossible de remplacer PLauncher.exe. Vérifie qu'il est dans un dossier où tu peux écrire ", "Can't replace PLauncher.exe. Make sure it is in a folder you can write to ",
+        "(pas Program Files). Ton launcher actuel est intact.", "(not Program Files). Your current launcher is intact.",
+        "Colle un lien ici (https://…)", "Paste a link here (https://…)",
+        "Ajouter un lien", "Add a link",
+        "Envoyer", "Send",
+        "Lien invalide", "Invalid link",
+        "Entrée pour ajouter  ·  s'ouvre dans ton navigateur", "Enter to add  ·  opens in your browser",
+        "Vérification en cours…", "Checking…",
+        "Lancer", "Launch",
+        "Renommer", "Rename",
+        "Icône par défaut", "Default icon",
+        "Ouvrir l'emplacement", "Open location",
+        "Jeter à la corbeille", "Move to trash",
+        "Ajouter aux favoris", "Add to favorites",
+        "Retirer des favoris", "Remove from favorites",
+        "Plateforme", "Platform",
+        "Aucune", "None",
+        "Historique de performance", "Performance history",
+        "Remettre les stats à zéro", "Reset stats",
+        "Remettre dans la bulle principale", "Put back in the main bubble",
+        "Aucun jeu ne correspond au filtre", "No game matches the filter",
+        "Roulette impossible", "Roulette unavailable",
+        " jeu en lice", " game in the running",
+        " jeux en lice", " games in the running",
+        "Roulette filtrée", "Filtered roulette",
+        "Autre", "Other",
+        "Rechercher un jeu ou logiciel…", "Search a game or app…",
+        "Toutes", "All",
+        "Mode classique (sans pouvoirs admin)", "Classic mode (no admin powers)",
+        "Mode sombre", "Dark mode",
+        "Trier par temps de jeu", "Sort by play time",
+        "Lancer avec Windows", "Start with Windows",
+        "Ouvrir au branchement d'une clé USB", "Open when a USB drive is plugged in",
+        "Suivi des performances", "Performance tracking",
+        "Plateformes du défilement", "Scrolling platforms",
+        "Recherche en cours…", "Searching…",
+        "Rechercher les jeux", "Scan for games",
+        " jeu(x) trouvé(s)", " game(s) found",
+        "Aucun nouveau jeu trouvé", "No new games found",
+        " jeu(x) ajouté(s)", " game(s) added",
+        "Détection des jeux", "Game detection",
+        "Jeux détectés (", "Games found (",
+        "Aucun nouveau jeu trouvé.", "No new games found.",
+        "Coche ceux à ajouter au launcher.", "Tick the ones to add to the launcher.",
+        "Tout cocher", "Tick all",
+        "Tout décocher", "Untick all",
+        "Ajouter (", "Add (",
+        "Fermer", "Close",
+        "Consommation trop élevée", "Usage too high",
+        "Logiciel léger", "Lightweight software",
+        "Consommation bonne", "Good usage",
+        "  •  session terminée", "  •  session ended",
+        "Mesure en cours…", "Measuring…",
+        "CPU moy.", "CPU avg.",
+        "GPU moy.", "GPU avg.",
+        "RAM moy.", "RAM avg.",
+        " ».\n\nLe suivi (paramètres → Suivi des performances) mesure les programmes lancés depuis PLauncher. ", " ».\n\nTracking (settings → Performance tracking) measures programs launched from PLauncher. ",
+        "Aucune session enregistrée pour « ", "No session recorded for « ",
+        "Les jeux lancés via Steam ou Epic ne sont pas suivis.", "Games launched through Steam or Epic are not tracked.",
+        "Historique — ", "History — ",
+        "Durée", "Duration",
+        "RAM max", "Max RAM",
+        "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif|Tous les fichiers|*.*", "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files|*.*",
+        "Image de fond", "Background image",
+        "Choisir une image de fond…", "Choose a background image…",
+        "Retirer l'image de fond", "Remove background image",
+        "Tous les jeux", "All games",
+        "Sans plateforme", "No platform",
+        "Communauté", "Community",
+        "Plateformes", "Platforms",
+        "Favoris", "Favorites",
+        "Les plus joués", "Most played",
+        "Récemment joués", "Recently played",
+        "Accueil", "Home",
+        "Bibliothèque", "Library",
+        "Ta bibliothèque est vide", "Your library is empty",
+        "Glisse des jeux ou des raccourcis ici, ou lance la recherche automatique dans les paramètres.", "Drop games or shortcuts here, or run the automatic scan in settings.",
+        " jeu", " game",
+        " jeux", " games",
+        "Aucun jeu sélectionné", "No game selected",
+        "● En cours", "● Running",
+        "EN COURS", "RUNNING",
+        "rang sur ", "rank out of ",
+        "Favori", "Favorite",
+        "Aucune plateforme", "No platform",
+        "CPU moyen", "Avg CPU",
+        "Dernier lancement", "Last launch",
+        "GPU moyen", "Avg GPU",
+        "Lancements", "Launches",
+        "Modifié le", "Modified on",
+        "Premier lancement", "First launch",
+        "RAM moyenne", "Avg RAM",
+        "Taille", "Size",
+        "Temps de jeu", "Play time",
+        "Lance le programme depuis PLauncher pour mesurer ses performances.", "Launch the program from PLauncher to measure its performance.",
+        " session mesurée", " measured session",
+        " sessions mesurées", " measured sessions",
+        "bêta v", "beta v",
+        "Clique sur le nom pour le changer, glisse une image sur la photo.", "Click the name to change it, drop an image on the photo.",
+        "Heures jouées", "Hours played",
+        "Moyenne par jour", "Daily average",
+        "Sessions mesurées", "Measured sessions",
+        "Pas encore de temps de jeu", "No play time yet",
+        "Aucun favori", "No favorites",
+        "Compétitif", "Competitive",
+        "À finir", "To finish",
+        "Lancer un jeu", "Launch a game",
+        "10 h de jeu au total", "10 h of play in total",
+        "Échauffement", "Warm-up",
+        "100 h de jeu au total", "100 h of play in total",
+        "Joueur assidu", "Dedicated player",
+        "500 h de jeu au total", "500 h of play in total",
+        "Légende", "Legend",
+        "10 h sur un même jeu", "10 h on a single game",
+        "Accro", "Hooked",
+        "50 h sur un même jeu", "50 h on a single game",
+        "Fidèle", "Loyal",
+        "100 h sur un même jeu", "100 h on a single game",
+        "Centenaire", "Centurion",
+        "3 jours de jeu d'affilée", "3 days of play in a row",
+        "Régulier", "Regular",
+        "7 jours d'affilée", "7 days in a row",
+        "Semaine parfaite", "Perfect week",
+        "30 jours d'affilée", "30 days in a row",
+        "Mois de feu", "Month on fire",
+        "10 jeux dans la bibliothèque", "10 games in the library",
+        "Collectionneur", "Collector",
+        "50 jeux dans la bibliothèque", "50 games in the library",
+        "Ludothèque", "Game library",
+        "5 jeux en favoris", "5 favorite games",
+        "Coups de cœur", "Favorite picks",
+        "Des jeux sur 3 plateformes", "Games on 3 platforms",
+        "Curieux", "Curious",
+        "Lancer 10 jeux différents", "Launch 10 different games",
+        "Organisé", "Organized",
+        "Taguer 5 jeux", "Tag 5 games",
+        "Objectif atteint", "Goal reached",
+        "Terminer 3 objectifs", "Complete 3 goals",
+        "Lancer un jeu entre minuit et 5 h", "Launch a game between midnight and 5 am",
+        "Oiseau de nuit", "Night owl",
+        "Une session de 4 h d'affilée", "A 4 h session in a row",
+        "Fier de soi", "Proud",
+        "Partager ta carte de stats", "Share your stats card",
+        "Succès débloqué", "Achievement unlocked",
+        " succès débloqués", " achievements unlocked",
+        "Partager", "Share",
+        "Récap", "Recap",
+        "Succès", "Achievements",
+        "7 derniers jours", "Last 7 days",
+        " % vs semaine précédente", " % vs previous week",
+        "Première semaine enregistrée", "First week recorded",
+        "Rien d'enregistré pour l'instant", "Nothing recorded yet",
+        "Jeu le plus joué", "Most played game",
+        "Jours actifs", "Active days",
+        "Meilleur jour", "Best day",
+        "Meilleure série", "Best streak",
+        "Moyenne par jour actif", "Average per active day",
+        "Série en cours", "Current streak",
+        " jour", " day",
+        " jours", " days",
+        "Le temps de jeu est compté pour les jeux lancés depuis PLauncher.", "Play time is counted for games launched from PLauncher.",
+        "Ta carte de stats à partager", "Your stats card to share",
+        "Carte indisponible", "Card unavailable",
+        "Copier l'image", "Copy image",
+        "Enregistrer en PNG…", "Save as PNG…",
+        "Envoyer mes stats dans la messagerie", "Send my stats to messages",
+        "Copie l'image pour Discord, ou envoie tes stats (avec ta consommation) à tes amis dans un groupe.", "Copy the image for Discord, or send your stats (with your usage) to friends in a group.",
+        "Image copiée : colle-la dans Discord avec Ctrl+V.", "Image copied: paste it in Discord with Ctrl+V.",
+        "Copie impossible (presse-papiers occupé). Réessaie.", "Can't copy (clipboard busy). Try again.",
+        "Image PNG|*.png", "PNG image|*.png",
+        "Enregistrer ma carte de stats", "Save my stats card",
+        "Image enregistrée : ", "Image saved: ",
+        "Enregistrement impossible.", "Can't save.",
+        "Mes stats de jeu", "My game stats",
+        "CETTE SEMAINE", "THIS WEEK",
+        "HEURES JOUÉES", "HOURS PLAYED",
+        "SUCCÈS", "ACHIEVEMENTS",
+        "SÉRIE EN COURS", "CURRENT STREAK",
+        "LES PLUS JOUÉS", "MOST PLAYED",
+        "Objectif", "Goal",
+        "Ex. : finir le chapitre 3", "E.g. finish chapter 3",
+        "Clique pour écrire une note…", "Click to write a note…",
+        "Tag : tous", "Tag: all",
+        " · roulette filtrée", " · filtered roulette",
+        " élément", " item",
+        " éléments", " items",
+        "Croix : naviguer  •  A : lancer  •  B : retour", "D-pad: navigate  •  A: launch  •  B: back",
+        "Manette détectée", "Controller detected",
+        "A Lancer    B Retour    X Favori    Y Roulette    LB / RB Onglets    Début Réglages", "A Launch    B Back    X Favorite    Y Roulette    LB / RB Tabs    Start Settings",
+        "Profil et sauvegarde", "Profile and backup",
+        "Exporter mon profil", "Export my profile",
+        "Importer un profil", "Import a profile",
+        "Changer de PC : exporte ici, importe là-bas.", "Switching PC: export here, import there.",
+        "Mode manette / clavier", "Controller / keyboard mode",
+        "Masquer les codes de groupe", "Hide group codes",
+        "Mode simplifié (redémarre)", "Simple mode (restarts)",
+        "Lier un téléphone (QR code)", "Link a phone (QR code)",
+        "Profil PLauncher|*.plp", "PLauncher profile|*.plp",
+        "Profil exporté : ", "Profile exported: ",
+        "Profil exporté", "Profile exported",
+        "Export impossible.", "Export failed.",
+        "Export impossible", "Export failed",
+        "Vérifie l'emplacement choisi", "Check the chosen location",
+        "Profil PLauncher|*.plp|Tous les fichiers|*.*", "PLauncher profile|*.plp|All files|*.*",
+        "Fichier illisible.", "Unreadable file.",
+        "Fichier illisible", "Unreadable file",
+        "Import impossible", "Import failed",
+        "Ce fichier n'est pas un profil PLauncher.", "This file is not a PLauncher profile.",
+        "Ce n'est pas un profil PLauncher", "Not a PLauncher profile",
+        " ajouté(s)", " added",
+        " fusionné(s), ", " merged, ",
+        " introuvable(s) : lance la recherche des jeux puis réimporte le même fichier.", " not found: scan for games, then import the same file again.",
+        " ajoutés", " added",
+        " fusionnés  •  ", " merged  •  ",
+        " introuvables", " not found",
+        "Profil importé", "Profile imported",
+        "fichier distant invalide", "invalid remote file",
+        "réponse vide", "empty response",
+        "Vérification impossible : ", "Check failed: ",
+        "erreur réseau", "network error",
+        ", GitHub : v", ", GitHub: v",
+        "Nouvelle version trouvée : v", "New version found: v",
+        "À jour (v", "Up to date (v",
+        " (révision)", " (revision)",
+        " : installation automatique", " : automatic install",
+        "Mise à jour disponible", "Update available",
+        ". Réessaie plus tard.", ". Try again later.",
+        "Téléchargement impossible", "Download failed",
+        "Impossible d'enregistrer la mise à jour.", "Can't save the update.",
+        "Mise à jour échouée", "Update failed",
+        "Téléchargement…", "Downloading…",
+        "Ne ferme pas PLauncher", "Don't close PLauncher",
+        "Réessayer", "Retry",
+        "Télécharger et installer", "Download and install",
+        "Groupe", "Group",
+        "Synchronisation…", "Syncing…",
+        "Messagerie non configurée", "Messaging not configured",
+        "Recherche du relais…", "Looking for the relay…",
+        "Relais introuvable (chat.txt manquant sur GitHub)", "Relay not found (chat.txt missing on GitHub)",
+        "Hors ligne : nouvel essai bientôt", "Offline: retrying soon",
+        "À jour", "Up to date",
+        "Nouveau message", "New message",
+        "Consommation non mesurée", "Usage not measured",
+        "mes stats", "my stats",
+        "Crée ou rejoins d'abord un groupe dans l'onglet Messages.", "First create or join a group in the Messages tab.",
+        "Carte de stats déjà envoyée : réessaie dans ", "Stats card already sent: try again in ",
+        "Groupe ", "Group ",
+        "Code copié : envoie-le à tes amis", "Code copied: send it to your friends",
+        "Code du groupe : ", "Group code: ",
+        "Copie impossible (code masqué dans les Réglages)", "Can't copy (code hidden in Settings)",
+        "Code invalide. Il ressemble à PL-XXXX-XXXX-XXXX-XXXX", "Invalid code. It looks like PL-XXXX-XXXX-XXXX-XXXX",
+        "Comparaison de performances", "Performance comparison",
+        "Aucun message", "No messages",
+        "Statistiques partagées", "Shared stats",
+        "Toi : ", "You: ",
+        "Nouveau groupe", "New group",
+        "Rejoindre", "Join",
+        "Colle le code du groupe", "Paste the group code",
+        "écrit…", "typing…",
+        "Aucune conversation.\nCrée un groupe ou rejoins celui d'un ami avec son code.", "No conversations.\nCreate a group or join a friend's with their code.",
+        "Historique local : ", "Local history: ",
+        "Parle avec tes amis, sans compte.", "Chat with your friends, no account.",
+        "Les messages sont chiffrés avec le code du groupe.\nCrée un groupe et envoie son code à tes amis,\nou rejoins celui d'un ami.", "Messages are encrypted with the group code.\nCreate a group and send its code to your friends,\nor join a friend's.",
+        "Rejoindre avec un code", "Join with a code",
+        "Hors", "Offline",
+        "Messagerie non", "Messaging not",
+        "Relais", "Relay",
+        "Assistant local  ·  relation : ", "Local assistant  ·  relationship: ",
+        "Aucun message. Écris le premier !", "No messages. Write the first one!",
+        "non envoyé, nouvel essai…", "not sent, retrying…",
+        "Statistiques de jeu", "Game stats",
+        " jouées  ·  ", " played  ·  ",
+        "Cliquer pour voir le profil  ·  ", "Click to see the profile  ·  ",
+        "Écrire un message…", "Write a message…",
+        "Aucun groupe sélectionné", "No group selected",
+        "  ·  clique le nom pour le changer", "  ·  click the name to change it",
+        " membre", " member",
+        " membres", " members",
+        "Code du groupe", "Group code",
+        "Copier", "Copy",
+        "Copié ✓", "Copied ✓",
+        "Masqué dans les Réglages", "Hidden in Settings",
+        "Membres", "Members",
+        " (toi)", " (you)",
+        "pas de stats", "no stats",
+        "voir le profil", "see profile",
+        "Historique vidé ✓", "History cleared ✓",
+        "Vider l'historique local  ·  ", "Clear local history  ·  ",
+        "Confirmer : quitter le groupe ?", "Confirm: leave the group?",
+        "Quitter le groupe", "Leave the group",
+        "‹  Retour", "‹  Back",
+        "Aucune stat partagée", "No shared stats",
+        "Stats partagées le ", "Stats shared on ",
+        "Partage tes stats avec le bouton graphique à gauche de la zone de texte.", "Share your stats with the chart button to the left of the text box.",
+        "Cette personne n'a pas encore partagé ses statistiques dans ce groupe.", "This person hasn't shared their stats in this group yet.",
+        "Cette semaine", "This week",
+        "Série record", "Record streak",
+        "Jeux les plus joués et consommation", "Most played games and usage",
+        "RAM de son PC : ", "PC RAM: ",
+        "Aucun jeu mesuré pour l'instant.", "No game measured yet.",
+        "Aucun périphérique sélectionné", "No device selected",
+        "Montre tes touches en direct par-dessus le jeu.  Raccourci : Ctrl + Maj + F8", "Show your keys live over the game.  Shortcut: Ctrl + Shift + F8",
+        "Clavier", "Keyboard",
+        "Portable", "Laptop",
+        "Sans pavé", "No numpad",
+        "Boutons latéraux", "Side buttons",
+        "Souris", "Mouse",
+        "Compacte (stick C)", "Compact (C-stick)",
+        "Décalée", "Offset",
+        "Décalée + palettes", "Offset + paddles",
+        "Hybride", "Hybrid",
+        "Manette", "Controller",
+        "Rétro filaire", "Retro wired",
+        "Symétrique", "Symmetric",
+        "Symétrique + tactile", "Symmetric + touch",
+        "Afficher", "Show",
+        "Activé", "Enabled",
+        "Seulement pendant un jeu", "Only during a game",
+        "Bas droite", "Bottom right",
+        "Bas gauche", "Bottom left",
+        "Haut droite", "Top right",
+        "Haut gauche", "Top left",
+        "Grand", "Large",
+        "Moyen", "Medium",
+        "Petit", "Small",
+        "Très grand", "Very large",
+        "Énorme", "Huge",
+        "Opacité", "Opacity",
+        "Couleur des touches actives", "Active key color",
+        "Couleur des touches au repos", "Idle key color",
+        "Couleurs de l'overlay : verrouillé. Demande à l'assistant « à quoi tu sers ? » pour le débloquer.", "Overlay colors: locked. Ask the assistant \"what are you for?\" to unlock.",
+        "Aperçu en direct : appuie sur tes touches, même quand PLauncher n'est pas au premier plan.", "Live preview: press your keys, even when PLauncher is not in front.",
+        "\nAucune manette détectée (seules les manettes compatibles XInput sont lues).", "\nNo controller detected (only XInput-compatible controllers are read).",
+        "\nLes palettes arrière ne sont pas détectables : elles sont dessinées à titre indicatif.", "\nRear paddles can't be detected: they are drawn for reference only.",
+        "\nEn plein écran exclusif l'overlay peut rester caché : choisis le mode fenêtré sans bordure.", "\nIn exclusive fullscreen the overlay may stay hidden: choose borderless windowed mode.",
+        "Codes de groupe masqués (désactivés dans les Réglages)", "Group codes hidden (disabled in Settings)",
+        "Réglages", "Settings",
+        "Thème sombre", "Dark theme",
+        "Mode simplifié", "Simple mode",
+        "Désactive-le pour retrouver toutes les fonctions (le launcher redémarre).", "Turn it off to get all features back (the launcher restarts).",
+        "Aucun port libre pour la synchro.", "No free port for syncing.",
+        "aucun réseau détecté", "no network detected",
+        "Lier un téléphone", "Link a phone",
+        "Ouvre PLauncher sur ton téléphone, Réglages, puis scanne ce code. Même Wi-Fi, ou internet en secours.", "Open PLauncher on your phone, Settings, then scan this code. Same Wi-Fi, or internet as a fallback.",
+        "Aucun réseau détecté", "No network detected",
+        "Synchro désactivée", "Sync off",
+        "Téléphone synchronisé : il y a ", "Phone synced: ",
+        "En attente du téléphone…", "Waiting for the phone…",
+        "Adresse : ", "Address: ",
+        "Si rien ne se passe, autorise PLauncher dans le pare-feu Windows (réseau privé).", "If nothing happens, allow PLauncher in the Windows firewall (private network).",
+        "Secours par internet", "Internet fallback",
+        "Synchro active", "Sync on",
+        "Nouveau code", "New code",
+        "Serveur injoignable. Vérifie ta connexion.", "Server unreachable. Check your connection.",
+        "erreur ", "error ",
+        "Pseudo speedrun.com invalide.", "Invalid speedrun.com username.",
+        "Aucun compte speedrun.com avec ce pseudo.", "No speedrun.com account with that username.",
+        "Aucun compte speedrun.com lié.", "No speedrun.com account linked.",
+        "speedrun.com est injoignable, réessaie plus tard.", "speedrun.com is unreachable, try again later.",
+        "Ce compte speedrun.com est déjà lié à un autre membre.", "This speedrun.com account is already linked to another member.",
+        "Réservé aux moddeurs.", "Modders only.",
+        "Lien refusé (https uniquement, pas de raccourcisseur).", "Link refused (https only, no link shorteners).",
+        "Tu dois accepter l'avertissement avant d'envoyer un lien.", "You must accept the warning before sending a link.",
+        "Pas assez de points.", "Not enough points.",
+        "Publie au moins un post pour débloquer ça.", "Publish at least one post to unlock this.",
+        "Tu possèdes déjà cet objet.", "You already own this item.",
+        "Achète-le d'abord dans la boutique.", "Buy it in the shop first.",
+        "Cette personne possède déjà un de ces objets.", "This person already owns one of these items.",
+        "Aucun échange en cours.", "No trade in progress.",
+        "Un échange est déjà en cours.", "A trade is already in progress.",
+        "Action impossible pour le moment.", "Action not possible right now.",
+        "Échange impossible (solde ou objet modifié).", "Trade not possible (balance or item changed).",
+        "Montant invalide (de 1 à 1 000 000).", "Invalid amount (1 to 1,000,000).",
+        "Coffre inconnu.", "Unknown chest.",
+        "Quête d'invitation déjà terminée 3 fois.", "Invite quest already completed 3 times.",
+        "Trop de requêtes, patiente quelques secondes.", "Too many requests, wait a few seconds.",
+        "Pseudo ou mot de passe incorrect.", "Wrong username or password.",
+        "Ce compte est banni de l'Online.", "This account is banned from Online.",
+        "Ce pseudo est déjà utilisé.", "This username is already taken.",
+        "Ce pseudo est réservé.", "This username is reserved.",
+        "Pseudo invalide (3 à 20 caractères : lettres, chiffres, . _ -).", "Invalid username (3 to 20 characters: letters, digits, . _ -).",
+        "Mot de passe trop court (8 caractères minimum).", "Password too short (8 characters minimum).",
+        "Un seul compte est autorisé sur cet appareil.", "Only one account is allowed on this device.",
+        "Appareil non reconnu.", "Device not recognized.",
+        "Trop de tentatives, réessaie plus tard.", "Too many attempts, try again later.",
+        "Une publication toutes les 5 minutes.", "One post every 5 minutes.",
+        "Session expirée : reconnecte-toi.", "Session expired: log in again.",
+        "Tu ne peux pas écrire à cette personne.", "You can't message this person.",
+        "Commentaire refusé.", "Comment refused.",
+        "Image trop lourde (400 Ko maximum, elle est normalement réduite automatiquement).", "Image too large (400 KB maximum, it is normally shrunk automatically).",
+        "3 photos par jour maximum : réessaie demain.", "3 photos per day maximum: try again tomorrow.",
+        "Une photo par heure maximum : réessaie plus tard (tu peux publier du texte seul).", "One photo per hour maximum: try again later (you can still post text only).",
+        "Bannière refusée (format ou taille).", "Banner refused (format or size).",
+        "3 changements de bannière par jour maximum.", "3 banner changes per day maximum.",
+        "Une seule photo de profil par jour.", "One profile photo per day.",
+        "Les images sont désactivées dans les messages privés.", "Images are disabled in private messages.",
+        "Format d'image non pris en charge.", "Image format not supported.",
+        "Les images ne sont pas activées sur le serveur.", "Images are not enabled on the server.",
+        "Mets à jour PLauncher pour utiliser l'Online.", "Update PLauncher to use Online.",
+        "Action non autorisée.", "Action not allowed.",
+        "Erreur : ", "Error: ",
+        "Connexion", "Login",
+        "Publications", "Posts",
+        "Profil", "Profile",
+        "Boutique", "Shop",
+        "Validation", "Review",
+        "Groupes", "Groups",
+        "Privés", "Private",
+        "à l'instant", "just now",
+        "Le serveur Online n'est pas encore configuré dans cette version.", "The Online server is not configured in this version yet.",
+        "Connecte-toi pour utiliser cette section.", "Log in to use this section.",
+        "Aller à la connexion", "Go to login",
+        "Pseudo et mot de passe requis.", "Username and password required.",
+        "Politique de modération Online\n\n", "Online moderation policy\n\n",
+        "• Les publications sont analysées par Plume avant d'être affichées ; celles jugées problématiques sont examinées par l'équipe.\n", "• Posts are analyzed by Plume before being shown; those judged problematic are reviewed by the team.\n",
+        "• Les messages privés sont analysés sur ton PC. Seuls les contenus manifestement illégaux sont retirés et signalés à l'administrateur (extrait minimal, conservé 30 jours).\n", "• Private messages are analyzed on your PC. Only clearly illegal content is removed and reported to the administrator (minimal excerpt, kept for 30 days).\n",
+        "• Un appareil = un compte. Un compte banni perd l'accès à l'Online et son pseudo est réservé.\n\nAccepter pour créer le compte ?", "• One device = one account. A banned account loses access to Online and its username is reserved.\n\nAccept to create the account?",
+        "Connexion…", "Logging in…",
+        "Indique le pseudo, le code de secours et un nouveau mot de passe (8 caractères minimum).", "Enter the username, the recovery code and a new password (8 characters minimum).",
+        "Récupération…", "Recovering…",
+        "Récupération impossible : pseudo ou code incorrect.", "Recovery failed: wrong username or code.",
+        "Indique le pseudo concerné.", "Enter the username concerned.",
+        "Demande envoyée. L'administrateur l'examinera.", "Request sent. The administrator will review it.",
+        "Profil enregistré.", "Profile saved.",
+        "Choisis ta photo de profil", "Choose your profile photo",
+        "Photo prête : clique sur « Valider les modifications ».", "Photo ready: click \"Apply changes\".",
+        "Image illisible.", "Unreadable image.",
+        "Saisis ton mot de passe dans le champ avant de supprimer le compte.", "Enter your password in the field before deleting the account.",
+        "Supprimer définitivement ton compte Online ? Tes publications seront retirées.", "Permanently delete your Online account? Your posts will be removed.",
+        "Compte supprimé.", "Account deleted.",
+        "Photo et confidentialité", "Photo and privacy",
+        "Changer la photo", "Change photo",
+        "Privé", "Private",
+        "En attente : ", "Pending: ",
+        "bannière", "banner",
+        "Valider les modifications", "Apply changes",
+        "Quelques mots sur toi", "A few words about you",
+        "Enregistrer", "Save",
+        "Comptes sur cet appareil", "Accounts on this device",
+        "  (actif)", "  (active)",
+        "Ajouter un compte", "Add an account",
+        "Plus d'un compte demande l'accord de l'administrateur.", "More than one account needs the administrator's approval.",
+        "Zone sensible", "Sensitive area",
+        "Mot de passe (pour supprimer le compte)", "Password (to delete the account)",
+        "Se déconnecter", "Log out",
+        "Compte Online", "Online account",
+        "Un compte par appareil.", "One account per device.",
+        "Pseudo", "Username",
+        "Mot de passe (8 caractères minimum)", "Password (8 characters minimum)",
+        "Code de secours (seulement si mot de passe oublié)", "Recovery code (only if password forgotten)",
+        "Type du nouveau compte :", "New account type:",
+        "Créer le compte", "Create account",
+        "Récupérer", "Recover",
+        "Demande de réattribution de pseudo (examinée par l'administrateur) :", "Username reassignment request (reviewed by the administrator):",
+        "Ton message à l'administrateur", "Your message to the administrator",
+        "Envoyer la demande", "Send request",
+        "Ton code de secours (note-le, il ne sera plus affiché) :", "Your recovery code (write it down, it won't be shown again):",
+        "J'ai noté le code", "I wrote the code down",
+        "Ajouter une photo (3 par jour, 1 par heure)", "Add a photo (3 per day, 1 per hour)",
+        "Image trop lourde même après réduction.", "Image too large even after shrinking.",
+        "Enregistrement…", "Saving…",
+        "Modification en cours de vérification avant d'être affichée.", "Edit is being checked before being shown.",
+        "Publication modifiée.", "Post edited.",
+        "Trop tard : on ne peut modifier un post que pendant 3 h.", "Too late: a post can only be edited for 3 h.",
+        "Prochaine publication possible dans ", "Next post possible in ",
+        "Avant d'envoyer ce lien :\n\n- PLauncher n'héberge, ne vérifie et ne distribue aucun mod ni fichier.\n- Tu es seul responsable du contenu et du lien (droits d'auteur, conditions des jeux concernés).\n- N'envoie jamais de fichiers piratés ou protégés.\n\nTu confirmes ?", "Before sending this link:\n\n- PLauncher does not host, check or distribute any mod or file.\n- You are solely responsible for the content and the link (copyright, terms of the games concerned).\n- Never send pirated or protected files.\n\nDo you confirm?",
+        "Avertissement - Mods", "Warning - Mods",
+        "Publication…", "Posting…",
+        "Ta publication est en cours de vérification avant d'être affichée.", "Your post is being checked before being shown.",
+        "Épinglé", "Pinned",
+        "Photo (chargement ou expirée)", "Photo (loading or expired)",
+        "Lien : ", "Link: ",
+        "Lien externe non vérifié.", "Unverified external link.",
+        "J'aime  ", "Like  ",
+        "Commentaires  ", "Comments  ",
+        "Modifier", "Edit",
+        "Désépingler", "Unpin",
+        "Épingler", "Pin",
+        "Écris une publication (2000 caractères maximum)", "Write a post (2000 characters maximum)",
+        "Prochaine publication dans ", "Next post in ",
+        "Modification d'une publication (possible jusqu'à 3 h après l'envoi).", "Editing a post (possible up to 3 h after posting).",
+        "Photo (ajoutée)", "Photo (added)",
+        "Retirer", "Remove",
+        "Lien du mod (https://...) - facultatif", "Mod link (https://...) - optional",
+        "Publier", "Post",
+        "# Section (facultatif)", "# Section (optional)",
+        "Sections :", "Sections:",
+        " (nouvelle)", " (new)",
+        "Vérifié par Plume avant affichage.", "Checked by Plume before display.",
+        "Principal", "Main",
+        "Épinglés", "Pinned",
+        "Cherche une section : tape pour voir la plus proche (Entrée = ouvrir)", "Find a section: type to see the closest one (Enter = open)",
+        "Aucune section. Publie avec « # Section » pour en créer une.", "No sections. Post with \"# Section\" to create one.",
+        "Aucune publication épinglée.", "No pinned posts.",
+        "Charger plus", "Load more",
+        "Aucune publication pour l'instant.", "No posts yet.",
+        "Chargement…", "Loading…",
+        "Écrire un commentaire", "Write a comment",
+        "Supprimer définitivement cette publication ?", "Permanently delete this post?",
+        "Publications en attente de validation", "Posts waiting for review",
+        "Retenues par Plume. Croix verte : autoriser, rouge : supprimer.", "Held by Plume. Green check: allow, red cross: delete.",
+        "Rien à valider.", "Nothing to review.",
+        " (risque ", " (risk ",
+        "Bloquer ", "Block ",
+        "Utilisateur introuvable.", "User not found.",
+        "Message retiré par Plume (contenu manifestement illégal).", "Message removed by Plume (clearly illegal content).",
+        "Message bloqué par Plume : contenu manifestement illégal. Un rapport a été envoyé.", "Message blocked by Plume: clearly illegal content. A report was sent.",
+        "Image trop lourde (5 Mo maximum).", "Image too large (5 MB maximum).",
+        "Envoi de l'image…", "Sending the image…",
+        "Envoyer une image ou un GIF (5 Mo maximum)", "Send an image or a GIF (5 MB maximum)",
+        "Images et GIF|*.gif;*.png;*.jpg;*.jpeg;*.webp", "Images and GIFs|*.gif;*.png;*.jpg;*.jpeg;*.webp",
+        "Résultats", "Results",
+        "Compte privé", "Private account",
+        "Compte public", "Public account",
+        "Aucun résultat.", "No results.",
+        "Demandes d'abonnement", "Follow requests",
+        "veut te suivre", "wants to follow you",
+        "Assistant local · parle-lui", "Local assistant · talk to it",
+        "Aucune conversation.", "No conversations.",
+        "Amis (abonnement mutuel)", "Friends (mutual follow)",
+        "En ligne", "Online",
+        "Abonne-toi à quelqu'un qui te suit aussi pour devenir amis.", "Follow someone who follows you back to become friends.",
+        "Abonnements", "Following",
+        "Abonnés", "Followers",
+        "Rechercher un pseudo (Entrée)", "Search a username (Enter)",
+        "Choisis une personne pour voir son profil et lui écrire.", "Pick a person to see their profile and message them.",
+        "  ·  en ligne", "  ·  online",
+        " abonnements  ·  ", " following  ·  ",
+        " abonnés  ·  ", " followers  ·  ",
+        " publications", " posts",
+        "Demander à suivre", "Request to follow",
+        "Suivre", "Follow",
+        "Annuler la demande", "Cancel request",
+        "Ne plus suivre", "Unfollow",
+        "Bloquer", "Block",
+        "Échanger", "Trade",
+        "Image (expirée ou en chargement)", "Image (expired or loading)",
+        "Aucun message.", "No messages.",
+        "Aucun GIF enregistré pour l'instant : ceux que tu reçois ou envoies sont gardés ici.", "No saved GIFs yet: the ones you receive or send are kept here.",
+        "Mes GIF (clic pour envoyer)", "My GIFs (click to send)",
+        "Tu ne peux pas écrire à cette personne (compte privé : abonne-toi, ou elle doit t'accepter).", "You can't message this person (private account: follow them, or they must accept you).",
+        "Message… (/trade pour échanger, /give 100 pour donner)", "Message… (/trade to trade, /give 100 to give)",
+        "Publication désépinglée.", "Post unpinned.",
+        "Publication épinglée.", "Post pinned.",
+        "Changer la bannière", "Change banner",
+        "Chargement du profil…", "Loading profile…",
+        "Ajoute une description dans l'onglet Compte.", "Add a description in the Account tab.",
+        "abonnés", "followers",
+        "Modifier mon profil", "Edit my profile",
+        "Écrire", "Message",
+        "en ligne", "online",
+        "Aucun pour l'instant.", "None yet.",
+        "Compte privé : abonne-toi pour voir son contenu.", "Private account: follow to see their content.",
+        "Aucune donnée de jeu pour l'instant.", "No game data yet.",
+        "Joue à quelques jeux depuis ta bibliothèque : tes statistiques apparaîtront ici.", "Play a few games from your library: your stats will appear here.",
+        " de jeu  ·  ", " of play  ·  ",
+        " jeux dans la bibliothèque", " games in the library",
+        "Dernier jeu lancé : ", "Last game launched: ",
+        "Réglages du compte", "Account settings",
+        "Choisis ta bannière de profil", "Choose your profile banner",
+        "Bannière trop lourde.", "Banner too large.",
+        "Bannière prête : clique sur « Valider les modifications » (page Profil, en bas).", "Banner ready: click \"Apply changes\" (Profile page, at the bottom).",
+        "Ouvrir ce lien dans ton navigateur ?\n\n", "Open this link in your browser?\n\n",
+        "Argent", "Silver",
+        "Galactique", "Galactic",
+        "Galactique Red", "Galactic Red",
+        "Galactique White", "Galactic White",
+        "Explorateur", "Explorer",
+        "Maître des sections", "Section master",
+        "Noctambule", "Night owl",
+        "Stratège", "Strategist",
+        "Anneaux de photo", "Photo rings",
+        "Bulles de messages", "Message bubbles",
+        "Cadres d'applications", "App frames",
+        "Cadres de profil", "Profile frames",
+        "Coffres", "Chests",
+        "Couleurs de texte", "Text colors",
+        "Icônes de jeux", "Game icons",
+        "Titres", "Titles",
+        " points !", " points!",
+        "Quête terminée : +", "Quest complete: +",
+        "Acheté ! Clique sur « Équiper ».", "Bought! Click \"Equip\".",
+        "Salut !", "Hi!",
+        "Chargement de la boutique…", "Loading the shop…",
+        "Admin : points infinis.", "Admin: unlimited points.",
+        "Ton rôle multiplie tes gains de points par ", "Your role multiplies your point gains by ",
+        "Invite des amis", "Invite friends",
+        "3 nouveaux amis = +", "3 new friends = +",
+        " fois.", " times.",
+        "Quête terminée ", "Quest completed ",
+        "Activer la quête", "Start the quest",
+        " fois (max ", " times (max ",
+        "Déjà terminée ", "Already completed ",
+        "Publier +5  ·  J'aime +1  ·  Commentaire +2", "Post +5  ·  Like +1  ·  Comment +2",
+        "Équipé ✓", "Equipped ✓",
+        "Équiper", "Equip",
+        "Acheter", "Buy",
+        "Coffre cosmique", "Cosmic chest",
+        "Coffre de cristal", "Crystal chest",
+        "Coffre de fer", "Iron chest",
+        "Coffre doré", "Golden chest",
+        "Coffre en bois", "Wooden chest",
+        "Anneau de photo", "Photo ring",
+        "Bulle de messages", "Message bubble",
+        "Cadre d'application", "App frame",
+        "Cadre de profil", "Profile frame",
+        "Couleur de texte", "Text color",
+        "Titre", "Title",
+        "Anneau", "Ring",
+        "Bulle", "Bubble",
+        "Cadre app", "App frame",
+        "Cadre profil", "Profile frame",
+        "Texte", "Text",
+        "Utilisation : /give 100  (donne 100 points)", "Usage: /give 100  (gives 100 points)",
+        "Échange avec ", "Trade with ",
+        " (il doit écrire /accept ou cliquer sur Accepter).", " (they must type /accept or click Accept).",
+        "En attente de ", "Waiting for ",
+        " te propose un échange (1 minute pour répondre).", " offers you a trade (1 minute to answer).",
+        "Accepter", "Accept",
+        "Refuser", "Decline",
+        "  ✓ validé", "  ✓ confirmed",
+        "Points : ", "Points: ",
+        "Chargement de tes objets…", "Loading your items…",
+        "Tu n'as aucun cosmétique à échanger.", "You have no cosmetics to trade.",
+        "Aucun objet proposé.", "No item offered.",
+        "Tu as validé. En attente de ", "You confirmed. Waiting for ",
+        "Vérifie les deux offres, puis valide. Toute modification annule les validations.", "Check both offers, then confirm. Any change cancels the confirmations.",
+        "Valider l'échange", "Confirm trade",
+        "Validé ✓", "Confirmed ✓",
+        "1 objet au hasard. Doublon : 40 % rendus.", "1 random item. Duplicate: 40% refunded.",
+        "Ouvrir", "Open",
+        "Ouverture…", "Opening…",
+        "Passer", "Skip",
+        "Tu as obtenu", "You got",
+        " points rendus.", " points refunded.",
+        "Ajouté à ta collection.", "Added to your collection.",
+        "Tu l'avais déjà : +", "You already had it: +",
+        "Rouvrir (", "Open again (",
+        "Déjà à jour (mise à jour possible toutes les 30 minutes).", "Already up to date (updates possible every 30 minutes).",
+        "Tes temps ont été mis à jour.", "Your times were updated.",
+        "Compte délié.", "Account unlinked.",
+        "Compte validé !", "Account approved!",
+        "Demande envoyée : elle doit être validée avant que tu apparaisses au classement.", "Request sent: it must be approved before you appear on the leaderboard.",
+        "Classement de la communauté", "Community leaderboard",
+        "Créations des moddeurs", "Modders' creations",
+        "TOP COMMUNAUTÉ", "COMMUNITY TOP",
+        "Le classement de la communauté, avec les temps de speedrun.com.", "The community leaderboard, with speedrun.com times.",
+        "Classement", "Leaderboard",
+        "Mon compte", "My account",
+        "Par jeu", "By game",
+        "Actualiser", "Refresh",
+        "Aucun speedrunner validé pour l'instant. Sois le premier : lie ton compte speedrun.com dans « Mon compte ».", "No approved speedrunner yet. Be the first: link your speedrun.com account in \"My account\".",
+        "Chargement du classement…", "Loading the leaderboard…",
+        "Score : 100 pts pour une 1re place mondiale, moins ensuite.", "Score: 100 pts for a world #1, less after that.",
+        " sur speedrun.com", " on speedrun.com",
+        "Aucun temps pour ce jeu.", "No time for this game.",
+        "Meilleurs temps des membres validés.", "Best times of approved members.",
+        "Ton compte speedrun.com", "Your speedrun.com account",
+        "Entre ton pseudo speedrun.com. Après validation, tes records apparaissent ici.", "Enter your speedrun.com username. After approval, your records appear here.",
+        "Pseudo speedrun.com", "speedrun.com username",
+        " ». Elle est en attente de validation : tu apparaîtras au classement dès qu'elle sera acceptée.", " ». It is waiting for approval: you will appear on the leaderboard once it is accepted.",
+        "Demande envoyée pour « ", "Request sent for « ",
+        "Compte validé : ", "Account approved: ",
+        ". Les temps se mettent à jour automatiquement (au plus toutes les 6 h) ; tu peux forcer la mise à jour.", ". Times update automatically (at most every 6 h); you can force an update.",
+        "Dernière mise à jour : ", "Last update: ",
+        "Actualiser mes temps", "Refresh my times",
+        "Délier", "Unlink",
+        "Demande speedrun.com en attente de validation.", "speedrun.com request waiting for approval.",
+        "Speedrunner ? Lie ton compte speedrun.com pour afficher tes records ici.", "Speedrunner? Link your speedrun.com account to show your records here.",
+        "Avertissement : PLauncher n'héberge, ne distribue et ne vérifie aucun mod ni aucun fichier. Les publications, images et liens appartiennent à leurs auteurs, seuls responsables de leur contenu et du respect des droits d'auteur et des conditions d'utilisation des jeux concernés. PLauncher n'est affilié à aucun éditeur de jeux. Télécharge et installe un mod à tes propres risques : il peut être contraire aux règles d'un jeu (sanctions possibles, bannissement en ligne) ou contenir des programmes dangereux. Ne partage jamais de fichiers piratés ou protégés. Pour signaler un contenu, contacte l'administrateur.", "Warning: PLauncher does not host, distribute or check any mod or file. Posts, images and links belong to their authors, who are solely responsible for their content and for respecting copyright and the terms of use of the games concerned. PLauncher is not affiliated with any game publisher. Download and install a mod at your own risk: it may go against a game's rules (possible penalties, online ban) or contain dangerous programs. Never share pirated or protected files. To report content, contact the administrator.",
+        "Mods de la communauté", "Community mods",
+        "Créations, captures et liens des moddeurs.", "Creations, screenshots and links from modders.",
+        "3 images au maximum par publication.", "3 images maximum per post.",
+        "Ajouter une image (3 maximum)", "Add an image (3 maximum)",
+        "Tu vas quitter PLauncher pour ouvrir un lien externe :\n\n", "You are about to leave PLauncher to open an external link:\n\n",
+        "PLauncher ne vérifie pas ce lien ni les fichiers qu'il contient et n'est pas responsable de son contenu. Un mod peut être contraire aux règles d'un jeu ou contenir des programmes dangereux : continue à tes propres risques.\n\nOuvrir le lien ?", "PLauncher does not check this link or the files it contains and is not responsible for its content. A mod may go against a game's rules or contain dangerous programs: continue at your own risk.\n\nOpen the link?",
+        "Lien externe - PLauncher", "External link - PLauncher",
+        " € ce mois-ci", " € this month",
+        "Envoi…", "Sending…",
+        "Modifications appliquées.", "Changes applied.",
+        "Bannière refusée (code ", "Banner refused (code ",
+        "Photo refusée (code ", "Photo refused (code ",
+        "Une seule photo de profil par jour : réessaie demain.", "One profile photo per day: try again tomorrow.",
+        "JOUER", "PLAY",
+        "Ouvrir...", "Open...",
+        "COFFRES", "CHESTS",
+        "NOUVEAU", "NEW",
+        "Multi-plateformes", "Multi-platform",
+        "PERFORMANCES", "PERFORMANCE",
+        "MODDEUR", "MODDER",
+        "Toi", "You",
+        "Plume : ", "Plume: ",
+        "Infos", "Info",
+        "n/d", "n/a",
+        "Modifications non validées : ", "Unsaved changes: ",
+        "Rien n'est enregistré tant que tu ne valides pas.", "Nothing is saved until you confirm.",
+        "photo", "photo",
+        "Valider", "Confirm",
+    };
+    static readonly string[] Anch = {
+        " autres",
+        " jeu",
+        " jeux",
+        " jour",
+        " jours",
+        " élément",
+        " éléments",
+        " ajouté(s)",
+        " ajoutés",
+        " membre",
+        " membres",
+        " (risque ",
+        " points !",
+        " fois.",
+        " fois (max ",
+    };
+
+    static Lang()
+    {
+        for (int i = 0; i + 1 < Pairs.Length; i += 2) map[Pairs[i]] = Pairs[i + 1];
+        foreach (var a in Anch) anch.Add(a);
+        foreach (var kv in map)
+        {
+            string k = kv.Key;
+            if (k.Trim().Length == 0) continue;
+            if (k.Length >= 12 || k[0] == ' ' || k.EndsWith(" ") || k.EndsWith(":") || k.EndsWith("(")) frags.Add(kv);
+        }
+        frags.Sort((a, b) => b.Key.Length.CompareTo(a.Key.Length));
+        try { if (File.Exists(FileP)) En = File.ReadAllText(FileP).Trim() == "en"; } catch { }
+    }
+
+    public static bool Chosen() { try { return File.Exists(FileP); } catch { return true; } }
+
+    public static void Set(bool en)
+    {
+        En = en;
+        lock (lk) cache.Clear();
+        try { Directory.CreateDirectory(Path.GetDirectoryName(FileP)); File.WriteAllText(FileP, en ? "en" : "fr"); } catch { }
+    }
+
+    public static string T(string s)
+    {
+        if (!En || string.IsNullOrEmpty(s)) return s;
+        lock (lk)
+        {
+            string r;
+            if (cache.TryGetValue(s, out r)) return r;
+            if (!map.TryGetValue(s, out r)) r = Fuzzy(s);
+            if (cache.Count > 4000) cache.Clear();
+            cache[s] = r;
+            return r;
+        }
+    }
+
+    static string Fuzzy(string s)
+    {
+        string r = s;
+        foreach (var kv in frags)
+        {
+            if (r.IndexOf(kv.Key, StringComparison.Ordinal) < 0) continue;
+            if (anch.Contains(kv.Key))
+                r = System.Text.RegularExpressions.Regex.Replace(r, "(?<=[0-9)])" + System.Text.RegularExpressions.Regex.Escape(kv.Key), kv.Value.Replace("$", "$$"));
+            else r = r.Replace(kv.Key, kv.Value);
+        }
+        r = System.Text.RegularExpressions.Regex.Replace(r, @"^Il y a (.+)$", "$1 ago");
+        r = System.Text.RegularExpressions.Regex.Replace(r, @"(?<=[0-9]) j\b", " d");
+        r = System.Text.RegularExpressions.Regex.Replace(r, @"(?<=[0-9]) Ko\b", " KB");
+        r = System.Text.RegularExpressions.Regex.Replace(r, @"(?<=[0-9]) Mo\b", " MB");
+        r = System.Text.RegularExpressions.Regex.Replace(r, @"(?<=[0-9]) Go\b", " GB");
+        return r;
+    }
+
+    public static SizeF MS(Graphics g, string s, Font f) { return g.MeasureString(T(s), f); }
+    public static SizeF MS(Graphics g, string s, Font f, int w) { return g.MeasureString(T(s), f, w); }
+    public static SizeF MS(Graphics g, string s, Font f, int w, StringFormat sf) { return g.MeasureString(T(s), f, w, sf); }
+
+    public static DialogResult Show(string text, string caption) { return MessageBox.Show(T(text), T(caption)); }
+    public static DialogResult Show(string text, string caption, MessageBoxButtons b) { return MessageBox.Show(T(text), T(caption), b); }
+    public static DialogResult Show(string text, string caption, MessageBoxButtons b, MessageBoxIcon i) { return MessageBox.Show(T(text), T(caption), b, i); }
+
+    // first launch: ask which language to use
+    public static void Ask()
+    {
+        bool fr = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
+        using (var f = new Form())
+        {
+            f.Text = "PLauncher";
+            f.StartPosition = FormStartPosition.CenterScreen;
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.MaximizeBox = false; f.MinimizeBox = false;
+            f.ClientSize = new Size(360, 150);
+            f.BackColor = Color.FromArgb(24, 24, 28);
+            var l = new Label();
+            l.Text = "Choisis ta langue  /  Choose your language";
+            l.ForeColor = Color.White; l.AutoSize = false; l.TextAlign = ContentAlignment.MiddleCenter;
+            l.SetBounds(10, 14, 340, 40);
+            f.Controls.Add(l);
+            var b1 = new Button(); b1.Text = "Français"; b1.SetBounds(30, 74, 140, 44); b1.DialogResult = DialogResult.Yes;
+            var b2 = new Button(); b2.Text = "English"; b2.SetBounds(190, 74, 140, 44); b2.DialogResult = DialogResult.No;
+            foreach (var b in new[] { b1, b2 }) { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Color.FromArgb(48, 50, 62); b.FlatAppearance.BorderColor = Color.FromArgb(222, 182, 72); f.Controls.Add(b); }
+            f.AcceptButton = fr ? b1 : b2;
+            var res = f.ShowDialog();
+            Set(res == DialogResult.No || (res != DialogResult.Yes && !fr));
         }
     }
 }
@@ -10017,7 +10922,7 @@ partial class Canvas
         int x = x0;
         for (int i = 0; i < names.Length; i++)
         {
-            int w = (int)g.MeasureString(names[i], fS).Width + 22;
+            int w = (int)Lang.MS(g, names[i], fS).Width + 22;
             if (x + w > maxX && x > x0) { x = x0; y += 32; }
             var r = new Rectangle(x, y, w, 26);
             bool on = sel[i];
@@ -10137,7 +11042,7 @@ partial class Canvas
     // ================= simple mode (lite) : decided at startup, restart to switch =================
     bool lite;
     int animKeep;
-    Rectangle rSwLite;
+    Rectangle rSwLite, rLang;
 
     void SetLite(bool v)
     {
@@ -10160,6 +11065,23 @@ partial class Canvas
         Application.Exit();
     }
 
+    void DrawLangSwitch(Graphics g)
+    {
+        if (rLang.IsEmpty) return;
+        using (var p = RA(rLang, 12))
+        {
+            using (var b = new SolidBrush(Mix(cBar, tint, 0.08f))) g.FillPath(b, p);
+            using (var pen = new Pen(Mix(cBar, tint, 0.3f), 1f)) g.DrawPath(pen, p);
+        }
+        int hw = rLang.Width / 2;
+        var ra = new Rectangle(rLang.X, rLang.Y, hw, rLang.Height);
+        var rb = new Rectangle(rLang.X + hw, rLang.Y, rLang.Width - hw, rLang.Height);
+        using (var p = RA(Lang.En ? rb : ra, 12))
+        using (var b = new SolidBrush(Gold)) g.FillPath(b, p);
+        Txt(g, "FR", fS, Lang.En ? cText : Color.FromArgb(40, 30, 0), ra, sfCM);
+        Txt(g, "EN", fS, Lang.En ? Color.FromArgb(40, 30, 0) : cText, rb, sfCM);
+    }
+
     void LayoutSetLite()
     {
         int w = 284, h = 168;
@@ -10168,6 +11090,7 @@ partial class Canvas
         setMax = 0; setSy = 0;
         rSet = new Rectangle(x, y, w, h);
         rSwDark = new Rectangle(x + w - 16 - 44, y + 50, 44, 26);
+        rLang = new Rectangle(x + w - 16 - 88, y + 12, 88, 24);
         rSwLite = new Rectangle(x + w - 16 - 44, y + 90, 44, 26);
     }
 
@@ -10180,7 +11103,8 @@ partial class Canvas
             using (var b = new SolidBrush(cBar)) g.FillPath(b, p);
             using (var pen = new Pen(cBorder, 1f)) g.DrawPath(pen, p);
         }
-        Txt(g, "Réglages", fB, cText, new RectangleF(P.X + 16, P.Y + 14, P.Width - 32, 24), sfLM);
+        Txt(g, "Réglages", fB, cText, new RectangleF(P.X + 16, P.Y + 14, P.Width - 120, 24), sfLM);
+        DrawLangSwitch(g);
         Txt(g, "Thème sombre", fN, cText, new RectangleF(P.X + 16, rSwDark.Y, P.Width - 90, 26), sfLM);
         DrawMiniSw(g, rSwDark, dark);
         Txt(g, "Mode simplifié", fN, cText, new RectangleF(P.X + 16, rSwLite.Y, P.Width - 90, 26), sfLM);
@@ -10192,7 +11116,8 @@ partial class Canvas
     void LiteSetClick(Point pt)
     {
         if (!rSet.Contains(pt)) { setOpen = false; rSet = Rectangle.Empty; Invalidate(); return; }
-        if (rSwDark.Contains(pt)) { dark = !dark; ApplyTheme(); Kick(); Save(); }
+        if (rLang.Contains(pt)) { Lang.Set(pt.X >= rLang.X + rLang.Width / 2); Relayout(); Save(); }
+        else if (rSwDark.Contains(pt)) { dark = !dark; ApplyTheme(); Kick(); Save(); }
         else if (rSwLite.Contains(pt)) { SetLite(false); return; }
         Invalidate();
     }
@@ -14332,7 +15257,7 @@ partial class Canvas
         int x = rTabMsg.Right + 18;
         foreach (var kv in list)
         {
-            int w = (int)g.MeasureString(kv.Value, fB).Width + 32;
+            int w = (int)Lang.MS(g, kv.Value, fB).Width + 32;
             var r = new Rectangle(x, (navH - 38) / 2, w, 38);
             bool on = kv.Key == olSub || (kv.Key == 2 && olSub == 0);
             if (olSub == 1) { if (kv.Key == 8) on = olPTab == 3; else if (kv.Key == 1) on = olPTab != 3; }
@@ -14359,7 +15284,7 @@ partial class Canvas
             int[] pids = { 2, 0 };
             for (int i = 0; i < 2; i++)
             {
-                int w = (int)g.MeasureString(pl[i], fS).Width + 24;
+                int w = (int)Lang.MS(g, pl[i], fS).Width + 24;
                 var r = new Rectangle(x, (navH - 28) / 2, w, 28);
                 bool on = pids[i] == olSub;
                 using (var p = RA(r, 14))
@@ -14494,7 +15419,7 @@ partial class Canvas
     public int OlTextH(Graphics g, string s, Font f, int w)
     {
         if (string.IsNullOrEmpty(s)) return 0;
-        return (int)Math.Ceiling(g.MeasureString(s, f, Math.Max(20, w)).Height);
+        return (int)Math.Ceiling(Lang.MS(g, s, f, Math.Max(20, w)).Height);
     }
 
     void OlDrawAv(Graphics g, Rectangle r, string pseudo)
@@ -14592,7 +15517,7 @@ partial class Canvas
                 "• Les publications sont analysées par Plume avant d'être affichées ; celles jugées problématiques sont examinées par l'équipe.\n" +
                 "• Les messages privés sont analysés sur ton PC. Seuls les contenus manifestement illégaux sont retirés et signalés à l'administrateur (extrait minimal, conservé 30 jours).\n" +
                 "• Un appareil = un compte. Un compte banni perd l'accès à l'Online et son pseudo est réservé.\n\nAccepter pour créer le compte ?";
-            if (MessageBox.Show(pol, "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+            if (Lang.Show(pol, "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
             olPolicyOk = true;
         }
         string body = "{\"pseudo\":" + Js.Q(pseudo) + ",\"password\":" + Js.Q(pass) + ",\"device\":" + Js.Q(olDev) +
@@ -14687,8 +15612,8 @@ partial class Canvas
         string path;
         using (var d = new OpenFileDialog())
         {
-            d.Title = "Choisis ta photo de profil";
-            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.bmp";
+            d.Title = Lang.T("Choisis ta photo de profil");
+            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.gif;*.bmp");
             if (d.ShowDialog() != DialogResult.OK) return;
             path = d.FileName;
         }
@@ -14721,7 +15646,7 @@ partial class Canvas
     void OlDeleteAccount()
     {
         if (OlVal(1).Length == 0) { olMsg = "Saisis ton mot de passe dans le champ avant de supprimer le compte."; return; }
-        if (MessageBox.Show("Supprimer définitivement ton compte Online ? Tes publications seront retirées.", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        if (Lang.Show("Supprimer définitivement ton compte Online ? Tes publications seront retirées.", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         OlCall("DELETE", "/v1/me", "{\"password\":" + Js.Q(OlVal(1)) + "}", delegate (int sc, Dictionary<string, object> jo)
         {
             if (sc == 200) { olAccs.RemoveAt(olCur); olCur = olAccs.Count - 1; olMe = null; olRole = "user"; olAdmin = false; OlSave(); olMsg = "Compte supprimé."; }
@@ -14741,7 +15666,7 @@ partial class Canvas
         y += 48;
         if (olDraftAv != null || olDraftBn != null)
         {
-            Txt(g, "En attente : " + (olDraftAv != null ? "photo" : "") + (olDraftAv != null && olDraftBn != null ? " + " : "") + (olDraftBn != null ? "bannière" : ""), fN, Gold, new RectangleF(x, y, w - 330, 34), sfLM);
+            Txt(g, "En attente : " + (olDraftAv != null ? Lang.T("photo") : "") + (olDraftAv != null && olDraftBn != null ? " + " : "") + (olDraftBn != null ? Lang.T("bannière") : ""), fN, Gold, new RectangleF(x, y, w - 330, 34), sfLM);
             OlBtn(g, new Rectangle(x + w - 320, y, 220, 34), "Valider les modifications", delegate { OlCommitDrafts(); }, true);
             OlBtn(g, new Rectangle(x + w - 94, y, 94, 34), "Annuler", delegate { olDraftAv = null; olDraftBn = null; olMsg = null; }, false);
             y += 46;
@@ -14974,8 +15899,8 @@ partial class Canvas
     {
         using (var d = new OpenFileDialog())
         {
-            d.Title = "Ajouter une photo (3 par jour, 1 par heure)";
-            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
+            d.Title = Lang.T("Ajouter une photo (3 par jour, 1 par heure)");
+            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif");
             if (d.ShowDialog() != DialogResult.OK) return;
             try
             {
@@ -15015,7 +15940,7 @@ partial class Canvas
         if (wait > 0 && olNextPost != 0) { olPostMsg = "Prochaine publication possible dans " + (wait / 1000 / 60) + " min " + ((wait / 1000) % 60) + " s."; return; }
         if (olBusy) return;
         string mlink = OlIsModder ? OlVal(14).Trim() : "";
-        if (mlink.Length > 0 && MessageBox.Show("Avant d'envoyer ce lien :\n\n- PLauncher n'héberge, ne vérifie et ne distribue aucun mod ni fichier.\n- Tu es seul responsable du contenu et du lien (droits d'auteur, conditions des jeux concernés).\n- N'envoie jamais de fichiers piratés ou protégés.\n\nTu confirmes ?", "Avertissement - Mods", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        if (mlink.Length > 0 && Lang.Show("Avant d'envoyer ce lien :\n\n- PLauncher n'héberge, ne vérifie et ne distribue aucun mod ni fichier.\n- Tu es seul responsable du contenu et du lien (droits d'auteur, conditions des jeux concernés).\n- N'envoie jamais de fichiers piratés ou protégés.\n\nTu confirmes ?", "Avertissement - Mods", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         olBusy = true; olPostMsg = "Publication…";
         Action<string> send = delegate (string media)
         {
@@ -15177,7 +16102,7 @@ partial class Canvas
             if (CosmGet(pcs2, "text") >= 0) CosmText(g, ps, fB, CosmGet(pcs2, "text"), new RectangleF(x + 60, y + 10, w - 200, 20), sfLM);
             else Txt(g, ps, fB, cText, new RectangleF(x + 60, y + 10, w - 200, 20), sfLM);
             {
-                int bx2 = x + 60 + (int)g.MeasureString(ps, fB).Width + 8;
+                int bx2 = x + 60 + (int)Lang.MS(g, ps, fB).Width + 8;
                 string pb2 = Js.S(p, "badge");
                 OlBadge(g, pb2, bx2, y + 12);
                 int tw2 = OlTitlePill(g, pcs2, bx2 + (pb2 != null ? OlBadgeW(g, pb2) : 0), y + 11);
@@ -15188,8 +16113,8 @@ partial class Canvas
             string psec = Js.S(p, "section");
             if (!string.IsNullOrEmpty(psec))
             {
-                int sxx = x + 60 + (int)g.MeasureString(agoT, fS).Width + 10;
-                int swd = (int)g.MeasureString("#" + psec, fS).Width + 4;
+                int sxx = x + 60 + (int)Lang.MS(g, agoT, fS).Width + 10;
+                int swd = (int)Lang.MS(g, "#" + psec, fS).Width + 4;
                 Txt(g, "#" + psec, fS, Gold, new RectangleF(sxx, y + 29, swd + 10, 18), sfLM);
                 OlAdd(new Rectangle(sxx, y + 29, swd, 18), delegate { OlOpenSection(psec); });
             }
@@ -15202,7 +16127,7 @@ partial class Canvas
                 string ld = lu.Length > 90 ? lu.Substring(0, 90) + "…" : lu;
                 var lr = new Rectangle(x + 14, y + 56 + th + li * 24, w - 28, 22);
                 Txt(g, ld, fN, Color.FromArgb(120, 170, 235), lr, sfLM);
-                int lw2 = Math.Min(lr.Width, (int)g.MeasureString(ld, fN).Width);
+                int lw2 = Math.Min(lr.Width, (int)Lang.MS(g, ld, fN).Width);
                 using (var lp = new Pen(Color.FromArgb(120, 170, 235), 1f)) g.DrawLine(lp, lr.X, lr.Bottom - 3, lr.X + lw2, lr.Bottom - 3);
                 OlAdd(new Rectangle(lr.X, lr.Y, lw2, lr.Height), delegate { OlOpenLink(lu); });
             }
@@ -15309,7 +16234,7 @@ partial class Canvas
             {
                 if (sx2 > x + w - 90) break;
                 string lbl = "#" + sn + (OlSecKey(typed12) == sn && !OlSecExists(sn) ? " (nouvelle)" : "");
-                int pw = (int)g.MeasureString(lbl, fS).Width + 16;
+                int pw = (int)Lang.MS(g, lbl, fS).Width + 16;
                 var pr2 = new Rectangle(sx2, y + 96 + ex, pw, 22);
                 using (var pp2 = RA(pr2, 11)) using (var pb2 = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(pb2, pp2);
                 Txt(g, lbl, fS, Gold, pr2, sfCM);
@@ -15325,7 +16250,7 @@ partial class Canvas
             int px0 = x;
             for (int ti = 0; ti < 4; ti++)
             {
-                int pw = (int)g.MeasureString(tn[ti], fB).Width + 32;
+                int pw = (int)Lang.MS(g, tn[ti], fB).Width + 32;
                 var pr = new Rectangle(px0, y, pw, 32);
                 bool on = olPTab == ti;
                 using (var pp = RA(pr, 16))
@@ -15347,7 +16272,7 @@ partial class Canvas
             foreach (string sn in OlSecSuggest(OlVal(13)))
             {
                 string lbl = "#" + sn;
-                int pw = (int)g.MeasureString(lbl, fS).Width + 18;
+                int pw = (int)Lang.MS(g, lbl, fS).Width + 18;
                 if (sx3 + pw > x + w) break;
                 var pr3 = new Rectangle(sx3, y, pw, 26);
                 bool cur = sn == olSection;
@@ -15391,7 +16316,7 @@ partial class Canvas
 
     void OlDecideHeld(long id, string decision)
     {
-        if (decision == "delete" && MessageBox.Show("Supprimer définitivement cette publication ?", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        if (decision == "delete" && Lang.Show("Supprimer définitivement cette publication ?", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         OlCall("POST", "/v1/support/posts/" + id + "/decide", "{\"decision\":" + Js.Q(decision) + ",\"confirm\":true}", delegate (int sc, Dictionary<string, object> jo)
         {
             if (sc == 200) OlLoadHeld(); else { olPostMsg = OlErr(sc, jo); Invalidate(); }
@@ -15483,7 +16408,7 @@ partial class Canvas
         if (peer == null) return;
         string path = verb == "block" ? "/v1/block/" : "/v1/follow/";
         string method = verb == "unfollow" ? "DELETE" : "POST";
-        if (verb == "block" && MessageBox.Show("Bloquer " + peer + " ?", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (verb == "block" && Lang.Show("Bloquer " + peer + " ?", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         OlCall(method, path + Uri.EscapeDataString(peer), method == "POST" ? "{}" : null, delegate (int sc, Dictionary<string, object> jo)
         {
             if (verb == "block" && sc == 200) { olPeer = null; olMsgs.Clear(); }
@@ -15594,8 +16519,8 @@ partial class Canvas
     {
         using (var d = new OpenFileDialog())
         {
-            d.Title = "Envoyer une image ou un GIF (5 Mo maximum)";
-            d.Filter = "Images et GIF|*.gif;*.png;*.jpg;*.jpeg;*.webp";
+            d.Title = Lang.T("Envoyer une image ou un GIF (5 Mo maximum)");
+            d.Filter = Lang.T("Images et GIF|*.gif;*.png;*.jpg;*.jpeg;*.webp");
             if (d.ShowDialog() != DialogResult.OK) return;
             try { OlSendImageBytes(File.ReadAllBytes(d.FileName)); } catch { olDmMsg = "Image illisible."; }
         }
@@ -15753,7 +16678,7 @@ partial class Canvas
         else Txt(g, olPeer, fT, cText, new RectangleF(x + 90, hd.Y + 8, w - 110, 28), sfLM);
         string ppn = olPeer;
         OlAdd(new Rectangle(x + 14, hd.Y + 8, 240, 62), delegate { OlOpenProfile(ppn); });
-        OlBadge(g, olPeerBadge, x + 90 + (int)g.MeasureString(olPeer, fT).Width + 8, hd.Y + 14);
+        OlBadge(g, olPeerBadge, x + 90 + (int)Lang.MS(g, olPeer, fT).Width + 8, hd.Y + 14);
         if (P != null)
         {
             string role = Js.S(P, "role");
@@ -15805,7 +16730,7 @@ partial class Canvas
             bool mine = Js.B(m, "mine"), sys = Js.B(m, "sys");
             string mk = Js.S(m, "media");
             if (sys) { Txt(g, t, fS, cSub, new RectangleF(conv.X, yy, conv.Width, hs[i] - 6), sfCM); continue; }
-            int tw = t.Length > 0 ? Math.Min(maxW, (int)g.MeasureString(t, fN, maxW - 24).Width + 26) : 0;
+            int tw = t.Length > 0 ? Math.Min(maxW, (int)Lang.MS(g, t, fN, maxW - 24).Width + 26) : 0;
             int bw = Math.Max(tw, mk != null ? 186 : 0);
             int bx = mine ? conv.Right - bw - 4 : conv.X + 4;
             var br = new Rectangle(bx, yy, bw, hs[i] - 6);
@@ -15858,13 +16783,13 @@ partial class Canvas
     // ================= étiquettes, profil, jeux =================
     static string OlBadgeText(string badge) { return badge == "admin" ? "ADMIN" : (badge == "supporter" ? "SUPPORTER" : "HELPER"); }
 
-    int OlBadgeW(Graphics g, string badge) { return (int)g.MeasureString(OlBadgeText(badge), fS).Width + 12 + 6; }
+    int OlBadgeW(Graphics g, string badge) { return (int)Lang.MS(g, OlBadgeText(badge), fS).Width + 12 + 6; }
 
     int OlBadge(Graphics g, string badge, int x, int y)
     {
         if (string.IsNullOrEmpty(badge)) return 0;
         string t = OlBadgeText(badge);
-        int w = (int)g.MeasureString(t, fS).Width + 12;
+        int w = (int)Lang.MS(g, t, fS).Width + 12;
         var r = new Rectangle(x, y, w, 18);
         Color col = badge == "admin" ? Color.FromArgb(226, 100, 100) : (badge == "supporter" ? Gold : Color.FromArgb(110, 170, 230));
         using (var p = RA(r, 5))
@@ -15983,7 +16908,7 @@ partial class Canvas
         if (peer == null) return;
         string path = verb == "block" ? "/v1/block/" : "/v1/follow/";
         string method = verb == "unfollow" ? "DELETE" : "POST";
-        if (verb == "block" && MessageBox.Show("Bloquer " + peer + " ?", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (verb == "block" && Lang.Show("Bloquer " + peer + " ?", "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         OlCall(method, path + Uri.EscapeDataString(peer), method == "POST" ? "{}" : null, delegate (int sc, Dictionary<string, object> jo)
         {
             if (verb == "block" && sc == 200) { OlSetSub(2); return; }
@@ -16049,7 +16974,7 @@ partial class Canvas
             return;
         }
         {
-            int bxp = x + 140 + Math.Min((int)g.MeasureString(u, fT).Width, w - 330) + 10;
+            int bxp = x + 140 + Math.Min((int)Lang.MS(g, u, fT).Width, w - 330) + 10;
             string pbd = Js.S(P, "badge");
             OlBadge(g, pbd, bxp, ty + 26);
             int tpw = OlTitlePill(g, pcs, bxp + (pbd != null ? OlBadgeW(g, pbd) : 0), ty + 28);
@@ -16236,8 +17161,8 @@ partial class Canvas
         string path;
         using (var d = new OpenFileDialog())
         {
-            d.Title = "Choisis ta bannière de profil";
-            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
+            d.Title = Lang.T("Choisis ta bannière de profil");
+            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif");
             if (d.ShowDialog() != DialogResult.OK) return;
             path = d.FileName;
         }
@@ -16284,7 +17209,7 @@ partial class Canvas
         {
             Uri u;
             if (!Uri.TryCreate(url, UriKind.Absolute, out u) || (u.Scheme != "http" && u.Scheme != "https")) return;
-            if (MessageBox.Show("Ouvrir ce lien dans ton navigateur ?\n\n" + url, "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Process.Start(u.AbsoluteUri);
+            if (Lang.Show("Ouvrir ce lien dans ton navigateur ?\n\n" + url, "PLauncher Online", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Process.Start(u.AbsoluteUri);
         }
         catch { }
     }
@@ -16385,6 +17310,7 @@ static class Program
         catch { }
         try { SetProcessDPIAware(); } catch { }
         Application.EnableVisualStyles();
+        if (!Lang.Chosen()) Lang.Ask();
         float k = 1f;
         try { using (var gd = Graphics.FromHwnd(IntPtr.Zero)) k = Math.Max(1f, gd.DpiX / 96f); } catch { }
         var f = new Host();
@@ -16538,7 +17464,7 @@ partial class Canvas
     {
         if (t < 0 || t > 9) return;
         if (t < 5) { using (var b = new SolidBrush(CosmC1[t])) g.DrawString(s, f, b, r, sf); return; }
-        var gr = new RectangleF(r.X, r.Y, Math.Max(24f, Math.Min(r.Width, g.MeasureString(s, f).Width + 4f)), Math.Max(4f, r.Height));
+        var gr = new RectangleF(r.X, r.Y, Math.Max(24f, Math.Min(r.Width, Lang.MS(g, s, f).Width + 4f)), Math.Max(4f, r.Height));
         Color a = CosmC1[t], bcol = CosmC2[t];
         if (t == 8) { a = Color.FromArgb(150, 120, 255); bcol = Color.FromArgb(235, 215, 255); }       // starlight : version claire pour rester lisible
         else if (t == 9) { a = Color.FromArgb(120, 205, 255); bcol = Color.FromArgb(230, 150, 255); }
@@ -16558,7 +17484,7 @@ partial class Canvas
         int ti = CosmGet(cs, "title");
         if (ti < 0 || ti >= CosmTitleName.Length) return 0;
         string s = CosmTitleName[ti];
-        int w = (int)g.MeasureString(s, fS).Width + 14;
+        int w = (int)Lang.MS(g, s, fS).Width + 14;
         var r = new Rectangle(x, y, w, 18);
         using (var p = RA(r, 9))
         {
@@ -16737,7 +17663,7 @@ partial class Canvas
         else if (slot == "title")
         {
             string s = idx >= 0 && idx < CosmTitleName.Length ? CosmTitleName[idx] : "";
-            int w = (int)g.MeasureString(s, fB).Width + 22;
+            int w = (int)Lang.MS(g, s, fB).Width + 22;
             var r = new Rectangle(cx - w / 2, cy - 12, w, 24);
             using (var p = RA(r, 12))
             {
@@ -17472,7 +18398,7 @@ partial class Canvas
             if (t == "modder") { label = "MODDEUR"; c = Color.FromArgb(176, 120, 255); }
             else if (t == "speedrunner") { label = "SPEEDRUNNER"; c = Color.FromArgb(255, 176, 48); }
             else continue;
-            int w = (int)g.MeasureString(label, fS).Width + 14;
+            int w = (int)Lang.MS(g, label, fS).Width + 14;
             var r = new Rectangle(x + used, y, w, 18);
             using (var p = RA(r, 9))
             {
@@ -17628,7 +18554,7 @@ partial class Canvas
         Txt(g, sp ? "Speedrun" : "Mods", fH, Color.White, new RectangleF(tx, R.Y + 14, R.Width - tx + R.X - 60, 36), sfLM);
         Txt(g, sp ? "Classement de la communauté" : "Créations des moddeurs", fS, Color.FromArgb(230, 255, 255, 255), new RectangleF(tx, R.Y + 54, R.Width - tx + R.X - 70, 22), sfLM);
         string chip = sp ? "TOP COMMUNAUTÉ" : "NOUVEAU";
-        int cwid = (int)g.MeasureString(chip, fS).Width + 22;
+        int cwid = (int)Lang.MS(g, chip, fS).Width + 22;
         var cr = new Rectangle(tx, R.Bottom - 36, cwid, 22);
         using (var p = RA(cr, 11)) using (var b = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillPath(b, p);
         using (var p = RA(cr, 11)) using (var pen = new Pen(Color.FromArgb(220, 255, 230, 160), 1f)) g.DrawPath(pen, p);
@@ -17669,7 +18595,7 @@ partial class Canvas
         int nx = row.X + 122;
         if (CosmGet(cs, "text") >= 0) CosmText(g, u, fB, CosmGet(cs, "text"), new RectangleF(nx, row.Y + 8, 220, 22), sfLM);
         else Txt(g, u, fB, cText, new RectangleF(nx, row.Y + 8, 220, 22), sfLM);
-        int uw = Math.Min(220, (int)g.MeasureString(u, fB).Width) + 8;
+        int uw = Math.Min(220, (int)Lang.MS(g, u, fB).Width) + 8;
         OlTagPills(g, Js.S(d, "tg"), nx + uw, row.Y + 10);
         var pbs = Js.A(d, "pb");
         string best = "";
@@ -17705,7 +18631,7 @@ partial class Canvas
         int px0 = x;
         for (int ti = 0; ti < 3; ti++)
         {
-            int pw = (int)g.MeasureString(tn[ti], fB).Width + 32;
+            int pw = (int)Lang.MS(g, tn[ti], fB).Width + 32;
             var pr = new Rectangle(px0, y, pw, 32);
             bool on = olSrView == ti;
             using (var pp = RA(pr, 16)) using (var pb = new SolidBrush(on ? SrGold : Color.FromArgb(30, tint))) g.FillPath(pb, pp);
@@ -17784,7 +18710,7 @@ partial class Canvas
             for (int i = 0; i < games.Count && i < 24; i++)
             {
                 string gn = games[i];
-                int gw = Math.Min(260, (int)g.MeasureString(gn, fS).Width + 22);
+                int gw = Math.Min(260, (int)Lang.MS(g, gn, fS).Width + 22);
                 if (gx + gw > x + w) { gx = x; gy += 34; }
                 var gr = new Rectangle(gx, gy, gw, 28);
                 bool on = gn == olSrGame;
@@ -17940,8 +18866,8 @@ partial class Canvas
         if (olModImgs.Count >= 3) { olPostMsg = "3 images au maximum par publication."; return; }
         using (var d = new OpenFileDialog())
         {
-            d.Title = "Ajouter une image (3 maximum)";
-            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
+            d.Title = Lang.T("Ajouter une image (3 maximum)");
+            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif");
             if (d.ShowDialog() != DialogResult.OK) return;
             try
             {
@@ -17976,7 +18902,7 @@ partial class Canvas
             if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https") return;
             string msg = "Tu vas quitter PLauncher pour ouvrir un lien externe :\n\n" + u.Host + "\n" + url + "\n\n" +
                 "PLauncher ne vérifie pas ce lien ni les fichiers qu'il contient et n'est pas responsable de son contenu. Un mod peut être contraire aux règles d'un jeu ou contenir des programmes dangereux : continue à tes propres risques.\n\nOuvrir le lien ?";
-            if (MessageBox.Show(msg, "Lien externe - PLauncher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Process.Start(u.AbsoluteUri);
+            if (Lang.Show(msg, "Lien externe - PLauncher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Process.Start(u.AbsoluteUri);
         }
         catch { }
     }
@@ -18165,17 +19091,18 @@ partial class Canvas
             if (bn == null) return;
             OlRaw("PUT", "/v1/banner", bn, "image/jpeg", null, delegate (int sc, byte[] bytes)
             {
-                if (sc == 200) { olDraftBn = null; olBn.Remove(key); olTried.Remove("bn:" + key); olProfJ = null; OlLoadProfile(); olMsg = "Modifications appliquées."; }
+                if (sc == 200) { olDraftBn = null; olBn.Remove(key); olTried.Remove("bn:" + key); olProfJ = null; OlLoadProfile(); olMsg = "Modifications appliquées."; Toast(olMsg, null); }
                 else if (sc == 429) olMsg = "3 changements de bannière par jour maximum.";
                 else olMsg = "Bannière refusée (code " + sc + ").";
+                Toast(olMsg, null);
                 Invalidate();
             });
         };
         if (av != null)
             OlRaw("PUT", "/v1/avatar", av, "image/jpeg", null, delegate (int sc, byte[] bytes)
             {
-                if (sc == 200) { olDraftAv = null; ImgCacheDrop("av", key); olAv.Remove(key); olTried.Remove("av:" + key); olMsg = "Modifications appliquées."; OlRefreshMe(); sendBn(); }
-                else { olMsg = sc == 429 ? "Une seule photo de profil par jour : réessaie demain." : "Photo refusée (code " + sc + ")."; }
+                if (sc == 200) { olDraftAv = null; ImgCacheDrop("av", key); olAv.Remove(key); olTried.Remove("av:" + key); olMsg = "Modifications appliquées."; Toast(olMsg, null); OlRefreshMe(); sendBn(); }
+                else { olMsg = sc == 429 ? "Une seule photo de profil par jour : réessaie demain." : "Photo refusée (code " + sc + ")."; Toast(olMsg, null); }
                 Invalidate();
             });
         else sendBn();

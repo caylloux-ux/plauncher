@@ -15,7 +15,7 @@ android {
         targetSdk 34
         // build number given by the CI (github.run_number): always higher than the previous build
         versionCode buildNumber
-        versionName "0.5.0"
+        versionName "0.5.2"
     }
 
     signingConfigs {

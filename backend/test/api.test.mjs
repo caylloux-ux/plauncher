@@ -366,6 +366,15 @@ ok(hv.s === 200 && hv.j.status === 'published', 'supporteur : liens autorisés',
   const sv = await call('POST', '/v1/admin/site', { adm: adm2, body: { on: true, title: 'Soutenir', text: 'Aide-nous', btn: 'Donner', link: 'https://ko-fi.com/test', goal: 5, have: 2 } }); ok(sv.s === 200 && sv.j.v > 0, 'admin modifie la bannière', sv);
   const sb1 = (await call('GET', '/v1/site', { tok: N.token })).j.sb; ok(sb1.on === 1 && sb1.goal === 5 && sb1.have === 2 && sb1.link === 'https://ko-fi.com/test', 'bannière lue par les utilisateurs');
   ok((await call('GET', '/v1/poll', { tok: N.token })).j.bv === sv.j.v, 'la version de la bannière est dans la synchro');
+  // photo et bannière : quota seulement pour les changements enregistrés ; l'admin n'a aucune limite
+  const adminLog = await call('POST', '/v1/login', { body: { pseudo: 'Boss', password: 'motdepasse1', device: dev(3) }, ipAddr: '9.9.9.3' });
+  const putImg = (path, tok, body) => worker.fetch(new Request('https://x' + path, { method: 'PUT', headers: { authorization: 'Bearer ' + tok }, body }), env);
+  const okJ = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  ok(adminLog.j.token && (await putImg('/v1/avatar', adminLog.j.token, okJ)).status === 200 && (await putImg('/v1/avatar', adminLog.j.token, okJ)).status === 200, 'admin : photo de profil sans limite');
+  let adm5 = 0; for (let i = 0; i < 5; i++) adm5 += (await putImg('/v1/banner', adminLog.j.token, okJ)).status === 200 ? 1 : 0; ok(adm5 === 5, 'admin : bannière sans limite');
+  const nb = await reg('Neuf', 'public', 236);
+  for (let i = 0; i < 6; i++) await putImg('/v1/banner', nb.token, new Uint8Array(100001));      // refusées : ne consomment rien
+  let nbOk = 0; for (let i = 0; i < 4; i++) nbOk += (await putImg('/v1/banner', nb.token, okJ)).status === 200 ? 1 : 0; ok(nbOk === 3, 'utilisateur : 3 bannières par jour, les refus ne comptent pas');
   // Android : PATCH envoyé en POST + en-tête de substitution
   const ovh = await worker.fetch(new Request('https://x/v1/me', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '1.1.1.1', authorization: 'Bearer ' + N.token, 'x-http-method-override': 'PATCH' }, body: JSON.stringify({ bio: 'via android' }) }), env);
   ok(ovh.status === 200 && (await call('GET', '/v1/me', { tok: N.token })).j.bio === 'via android', 'PATCH via substitution de méthode (Android)');
