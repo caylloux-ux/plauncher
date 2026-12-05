@@ -1,0 +1,24 @@
+name = "plauncher-online"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "plauncher"
+database_id = "REMPLACE_PAR_L_ID_DONNE_PAR_wrangler_d1_create"
+
+
+[placement]
+mode = "smart"
+
+[triggers]
+crons = ["17 * * * *"]   # nettoyage horaire
+
+# Secrets (JAMAIS dans ce fichier) :
+#   wrangler secret put ADMIN_USERS   -> {"tonpseudo":"SECRET_TOTP_BASE32"}
+#   wrangler secret put PEPPER        -> longue chaîne aléatoire
+
+# Optionnel : si les connexions échouent avec « Worker exceeded CPU time » sur l'offre gratuite,
+# baisse le coût du hachage AVANT d'avoir des utilisateurs (ne plus le changer ensuite) :
+# [vars]
+# PBKDF2_ITER = "30000"

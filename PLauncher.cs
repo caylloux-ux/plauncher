@@ -9919,6 +9919,12 @@ static class Lang
         "Rien n'est enregistré tant que tu ne valides pas.", "Nothing is saved until you confirm.",
         "photo", "photo",
         "Valider", "Confirm",
+        "Records affichés sur ton profil", "Records shown on your profile",
+        "Choisis 6 records au maximum. Tu peux changer ce choix quand tu veux.", "Choose 6 records at most. You can change this any time.",
+        "Choisis les records à afficher sur ton profil.", "Choose the records to show on your profile.",
+        "Choisis au moins un record.", "Choose at least one record.",
+        "Records enregistrés.", "Records saved.",
+        "6 records maximum : décoche-en un d'abord.", "6 records maximum: untick one first.",
     };
     static readonly string[] Anch = {
         " autres",
@@ -15219,6 +15225,7 @@ partial class Canvas
         if (s == 3 && OlLogged && !olAdding) { s = 5; olProfU = OlPseudo; }      // « Compte » est fusionné dans « Profil »
         if (s == 5 && olProfU == null) olProfU = OlPseudo;
         if (s != olSub) UiSlideStart(1);
+        if (s != 7) olSrAsked = false;
         olSub = s; olSy = 0; olOpenPost = 0; olGifStrip = false;
         TbMode(s == 0 && CurRoom() != null ? 1 : 0, "");
         OlEnterSub();
@@ -18643,7 +18650,8 @@ partial class Canvas
         OlBtn(g, new Rectangle(x + w - 120, y, 120, 32), "Actualiser", delegate { OlSrDrop(); OlLoadSr(true); }, false);
         y += 46;
         if (olSrMsg != null) { Txt(g, olSrMsg, fN, Gold, new RectangleF(x, y, w, 24), sfLM); y += 30; }
-        if (olSrView == 2) y = DrawSrAccount(g, x, y, w);
+        { var own0 = OwnSr(); if (!olSrAsked && own0 != null && Js.N(own0, "st") == 2) { olSrAsked = true; if (Js.A(own0, "pick").Count == 0 && Js.A(own0, "pb").Count > 0) { olSrView = 2; olSrMsg = "Choisis les records à afficher sur ton profil."; } } }
+        if (olSrView == 2) { y = DrawSrAccount(g, x, y, w); olMax = Math.Max(0, y + olSy - a.Bottom + 24); }
         else if (olSrTop.Count == 0)
         {
             var ec = new Rectangle(x, y, w, 110);
@@ -18790,10 +18798,70 @@ partial class Canvas
             OlBtn(g, new Rectangle(card.X + 18, card.Y + 126, 190, 36), "Actualiser mes temps", delegate { OlSrRefreshNow(true); }, true);
             OlBtn(g, new Rectangle(card.X + 218, card.Y + 126, 130, 36), "Délier", delegate { OlSrLink(""); }, false);
         }
+        y += card.Height + 14;
+        if (st == 2) y = DrawSrPicker(g, sr, x, y, w);
+        return y;
+    }
+
+    int DrawSrPicker(Graphics g, Dictionary<string, object> sr, int x, int y, int w)
+    {
+        var pbs = Js.A(sr, "pb");
+        if (olSrSel == null)
+        {
+            olSrSel = new HashSet<string>();
+            foreach (object k in Js.A(sr, "pick")) { string ks = k as string; if (ks != null) olSrSel.Add(ks); }
+        }
+        var card = new Rectangle(x, y, w, 96 + pbs.Count * 34);
+        OlCard(g, card);
+        Txt(g, "Records affichés sur ton profil", fT, cText, new RectangleF(card.X + 18, card.Y + 10, card.Width - 36, 28), sfLM);
+        Txt(g, "Choisis 6 records au maximum. Tu peux changer ce choix quand tu veux.", fS, cSub, new RectangleF(card.X + 18, card.Y + 40, card.Width - 200, 22), sfLM);
+        OlBtn(g, new Rectangle(card.Right - 178, card.Y + 14, 160, 34), (Lang.En ? "Save (" : "Enregistrer (") + olSrSel.Count + "/6)", delegate { OlSrPickSave(); }, olSrSel.Count > 0);
+        for (int i = 0; i < pbs.Count; i++)
+        {
+            var pd = pbs[i] as Dictionary<string, object>; if (pd == null) continue;
+            int ry = card.Y + 76 + i * 34;
+            string key = SrKey(pd);
+            bool on = olSrSel.Contains(key);
+            var rr = new Rectangle(card.X + 10, ry, card.Width - 20, 32);
+            if (rr.Contains(mouse)) using (var p = RA(rr, 6)) using (var b = new SolidBrush(Color.FromArgb(14, tint))) g.FillPath(b, p);
+            Txt(g, on ? "☑" : "☐", fB, on ? SrGold : cSub, new RectangleF(rr.X + 8, ry, 30, 32), sfCM);
+            Txt(g, (Js.S(pd, "g") ?? "?") + "  ·  " + (Js.S(pd, "c") ?? ""), fN, cText, new RectangleF(rr.X + 46, ry, rr.Width - 46 - 200, 32), sfLM);
+            Txt(g, "#" + Js.N(pd, "p") + "   " + SrTime(Dbl(pd, "t")), fS, cSub, new RectangleF(rr.Right - 190, ry, 180, 32), sfRM);
+            string kk = key;
+            OlAdd(rr, delegate { if (olSrSel.Contains(kk)) olSrSel.Remove(kk); else if (olSrSel.Count < 6) olSrSel.Add(kk); else olSrMsg = "6 records maximum : décoche-en un d'abord."; Invalidate(); });
+        }
         return y + card.Height + 14;
     }
 
     // records sur le profil
+    bool olSrAll, olSrAsked;
+    HashSet<string> olSrSel;
+    static string SrKey(Dictionary<string, object> pd) { return (Js.S(pd, "g") ?? "") + "|" + (Js.S(pd, "c") ?? ""); }
+    // records à afficher : ceux choisis par l'utilisateur, sinon les 6 premiers ; all = tous
+    List<object> SrShown(Dictionary<string, object> sr, bool all)
+    {
+        var pbs = Js.A(sr, "pb");
+        if (all) return pbs;
+        var res = new List<object>();
+        foreach (object k in Js.A(sr, "pick"))
+            foreach (object po in pbs) { var pd = po as Dictionary<string, object>; if (pd != null && SrKey(pd) == (k as string)) { res.Add(po); break; } }
+        if (res.Count == 0) for (int i = 0; i < pbs.Count && i < 6; i++) res.Add(pbs[i]);
+        return res;
+    }
+    void OlSrPickSave()
+    {
+        if (olSrSel == null || olSrSel.Count == 0) { olSrMsg = "Choisis au moins un record."; Invalidate(); return; }
+        var sb = new StringBuilder("{\"keys\":[");
+        bool first = true;
+        foreach (string k in olSrSel) { if (!first) sb.Append(','); first = false; sb.Append(Js.Q(k)); }
+        sb.Append("]}");
+        OlCall("POST", "/v1/speedrun/pick", sb.ToString(), delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc == 200) { olSrMsg = "Records enregistrés."; olSrSel = null; OlRefreshMe(); OlSrDrop(); OlLoadSr(true); }
+            else olSrMsg = OlErr(sc, jo);
+            Invalidate();
+        });
+    }
     int DrawProfSr(Graphics g, Dictionary<string, object> P, int x, int y, int w, bool self)
     {
         Dictionary<string, object> sr = P.ContainsKey("sr") ? P["sr"] as Dictionary<string, object> : null;
@@ -18806,13 +18874,14 @@ partial class Canvas
             OlBtn(g, new Rectangle(c0.Right - 160, c0.Y + 17, 142, 36), "Speedrun", delegate { olSrView = 2; OlSetSub(7); }, true);
             return y + 82;
         }
-        var pbs = Js.A(sr, "pb");
-        int n = Math.Min(6, pbs.Count);
-        var sc = new Rectangle(x, y, w, 84 + n * 34);
+        var pbs = SrShown(sr, olSrAll);
+        int n = pbs.Count;
+        bool more = Js.A(sr, "pb").Count > SrShown(sr, false).Count;
+        var sc = new Rectangle(x, y, w, 84 + n * 34 + (more ? 44 : 0));
         OlCard(g, sc);
         using (var p = RA(sc, 8)) using (var pen = new Pen(Color.FromArgb(120, SrGold), 1.2f)) g.DrawPath(pen, p);
         Txt(g, "Speedrun", fT, SrGold, new RectangleF(sc.X + 18, sc.Y + 10, 200, 28), sfLM);
-        Txt(g, "speedrun.com/" + (Js.S(sr, "n") ?? "?") + "  ·  " + Js.N(sr, "s") + " pts  ·  " + pbs.Count + " records", fS, cSub, new RectangleF(sc.X + 18, sc.Y + 42, sc.Width - 190, 20), sfLM);
+        Txt(g, "speedrun.com/" + (Js.S(sr, "n") ?? "?") + "  ·  " + Js.N(sr, "s") + " pts  ·  " + Js.A(sr, "pb").Count + " records", fS, cSub, new RectangleF(sc.X + 18, sc.Y + 42, sc.Width - 190, 20), sfLM);
         OlBtn(g, new Rectangle(sc.Right - 168, sc.Y + 14, 150, 30), "Classement", delegate { olSrView = 0; OlSetSub(7); }, false);
         for (int i = 0; i < n; i++)
         {
@@ -18823,11 +18892,18 @@ partial class Canvas
             var mr = new Rectangle(sc.X + 18, ry + 3, 36, 24);
             using (var p = RA(mr, 12)) using (var b = new SolidBrush(mc)) g.FillPath(b, p);
             Txt(g, "#" + pl, fS, pl <= 3 ? Color.FromArgb(40, 30, 0) : Color.White, mr, sfCM);
-            Txt(g, (Js.S(pd, "g") ?? "?") + "  ·  " + (Js.S(pd, "c") ?? ""), fN, cText, new RectangleF(sc.X + 64, ry, sc.Width - 64 - 150, 30), sfLM);
+            Txt(g, (Js.S(pd, "g") ?? "?") + "  ·  " + (Js.S(pd, "c") ?? ""), fN, cText, new RectangleF(sc.X + 64, ry, sc.Width - 64 - 180, 30), sfLM);
             Txt(g, SrTime(Dbl(pd, "t")), fB, SrGold, new RectangleF(sc.Right - 140, ry, 124, 30), sfRM);
             string ru = Js.S(pd, "u");
+            if (!string.IsNullOrEmpty(ru))
+            {
+                var pr = new Rectangle(sc.Right - 168, ry + 7, 18, 18);       // petit logo « play » rouge : le record est un lien vers la vidéo
+                using (var b = new SolidBrush(Color.FromArgb(225, 40, 40))) g.FillEllipse(b, pr);
+                using (var b = new SolidBrush(Color.White)) g.FillPolygon(b, new Point[] { new Point(pr.X + 7, pr.Y + 4), new Point(pr.X + 7, pr.Y + 14), new Point(pr.X + 14, pr.Y + 9) });
+            }
             if (!string.IsNullOrEmpty(ru)) OlAdd(new Rectangle(sc.X + 10, ry, sc.Width - 20, 30), delegate { OlOpenLink(ru); });
         }
+        if (more) OlBtn(g, new Rectangle(sc.X + 18, sc.Bottom - 40, 220, 30), olSrAll ? (Lang.En ? "Collapse" : "Réduire") : (Lang.En ? "See all (" : "Voir tout (") + Js.A(sr, "pb").Count + ")", delegate { olSrAll = !olSrAll; Invalidate(); }, false);
         return y + sc.Height + 12;
     }
 
@@ -19029,7 +19105,7 @@ partial class Canvas
         long goal = Js.N(sbCfg, "goal"), have = Js.N(sbCfg, "have");
         if (title.Length == 0 && text.Length == 0 && sbImg == null) return 0;
         if (btn.Length == 0) btn = "Ouvrir";
-        if (a.Width >= 1400)
+        if (false)   // la carte latérale pouvait sortir de l'écran : on utilise toujours la barre du bas
         {
             int w = 246, x = a.Right - w - 16, y = a.Y + 16;
             int ih = sbImg != null ? 110 : 0;
