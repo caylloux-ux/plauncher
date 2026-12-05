@@ -19091,7 +19091,7 @@ partial class Canvas
             if (bn == null) return;
             OlRaw("PUT", "/v1/banner", bn, "image/jpeg", null, delegate (int sc, byte[] bytes)
             {
-                if (sc == 200) { olDraftBn = null; olBn.Remove(key); olTried.Remove("bn:" + key); olProfJ = null; OlLoadProfile(); olMsg = "Modifications appliquées."; Toast(olMsg, null); }
+                if (sc == 200) { olDraftBn = null; ImgCacheDrop("bn", key); olBn.Remove(key); olTried.Remove("bn:" + key); olProfJ = null; OlLoadProfile(); olMsg = "Modifications appliquées."; Toast(olMsg, null); }
                 else if (sc == 429) olMsg = "3 changements de bannière par jour maximum.";
                 else olMsg = "Bannière refusée (code " + sc + ").";
                 Toast(olMsg, null);
