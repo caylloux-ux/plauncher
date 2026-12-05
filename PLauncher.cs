@@ -19,6 +19,34 @@ using System.Windows.Forms;
 [assembly: AssemblyVersion("0.5.3.0")]
 [assembly: AssemblyFileVersion("0.5.3.0")]
 
+// Mode simulation (version développeur) : classe volontairement légère, sans aucun champ statique lourd,
+// pour que le démarrage reste identique à avant (rien du launcher n'est initialisé avant le réglage de l'écran).
+static class SimMode
+{
+    public static readonly string Dir = Find();
+    public static bool Active { get { return Dir != null; } }
+    public static string DataDir { get { return Dir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PLauncher"); } }
+
+    static string Find()
+    {
+        try
+        {
+            string[] a = Environment.GetCommandLineArgs();
+            for (int i = 1; i < a.Length - 1; i++)
+            {
+                if (a[i] != "/sim") continue;
+                if (typeof(Canvas).GetMethod("DevBuildMarker", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) == null) return null;   // exe public : mode ignoré
+                string d = Path.GetFullPath(a[i + 1]).TrimEnd('\\');
+                string tmp = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\');
+                if (!d.StartsWith(tmp + "\\", StringComparison.OrdinalIgnoreCase) || d.IndexOf("PLauncherSim", StringComparison.OrdinalIgnoreCase) < 0) return null;
+                return d;
+            }
+        }
+        catch { }
+        return null;
+    }
+}
+
 class App
 {
     public string Exe, Png, Title, Sub;
@@ -73,31 +101,11 @@ partial class Canvas : Control
                                    Ar(122, 94, 26), Ar(48, 62, 118), Ar(32, 32, 42), Ar(72, 84, 108),
                                    Ar(16, 66, 66), Ar(96, 34, 44), Ar(232, 234, 242) };
     static readonly Color Gold = Color.FromArgb(222, 182, 72);
-    // simulation de premier lancement (version développeur uniquement) : profil vierge dans un dossier temporaire, effacé à la fermeture
-    public static readonly string SimDir = SimArg();
-    public static bool Sim { get { return SimDir != null; } }
-    public static string SimArgs { get { return Sim ? " /sim \"" + SimDir + "\"" : ""; } }
-    static readonly string dir = SimDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PLauncher");
+    public static bool Sim { get { return SimMode.Active; } }
+    public static string SimDir { get { return SimMode.Dir; } }
+    public static string SimArgs { get { return Sim ? " /sim \"" + SimMode.Dir + "\"" : ""; } }
+    static readonly string dir = SimMode.DataDir;
     public static string DataDir { get { return dir; } }
-
-    static string SimArg()
-    {
-        try
-        {
-            string[] a = Environment.GetCommandLineArgs();
-            for (int i = 1; i < a.Length - 1; i++)
-            {
-                if (a[i] != "/sim") continue;
-                if (!IsDevBuild()) return null;                       // un exe public ignore complètement ce mode
-                string d = Path.GetFullPath(a[i + 1]).TrimEnd('\\');
-                string tmp = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\');
-                if (!d.StartsWith(tmp + "\\", StringComparison.OrdinalIgnoreCase) || d.IndexOf("PLauncherSim", StringComparison.OrdinalIgnoreCase) < 0) return null;
-                return d;
-            }
-        }
-        catch { }
-        return null;
-    }
     static readonly string db = Path.Combine(dir, "apps.txt");
     static readonly StringFormat sfLM = Sf(StringAlignment.Near, StringAlignment.Center, true);
     static readonly StringFormat sfCM = Sf(StringAlignment.Center, StringAlignment.Center, true);
@@ -9216,7 +9224,7 @@ static class Lang
     static readonly List<KeyValuePair<string, string>> frags = new List<KeyValuePair<string, string>>();
     static readonly HashSet<string> anch = new HashSet<string>();
     static readonly Dictionary<string, string> cache = new Dictionary<string, string>();
-    static string FileP { get { return Path.Combine(Canvas.DataDir, "lang.txt"); } }
+    static string FileP { get { return Path.Combine(SimMode.DataDir, "lang.txt"); } }
 
     static readonly string[] Pairs = {
         "Launcher de jeux et d'applications", "Game and app launcher",
@@ -17366,7 +17374,7 @@ class Host : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (!Canvas.Sim) try { RegisterHotKey(Handle, 0x7101, 6, 0x77); } catch { }   // Ctrl + Shift + F8
+        if (!SimMode.Active) try { RegisterHotKey(Handle, 0x7101, 6, 0x77); } catch { }   // Ctrl + Shift + F8
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
@@ -17425,8 +17433,9 @@ static class Program
             else if (a == "/min") mini = true;
         }
         // one instance only (after a self-update the new exe waits for the old one to exit)
+        try { SetProcessDPIAware(); } catch { }          // doit rester AVANT tout accès à Canvas (résolution de l'écran)
         System.Threading.Mutex mx = null;
-        if (!Canvas.Sim)
+        if (!SimMode.Active)
         try
         {
             mx = new System.Threading.Mutex(false, "Local\\PLauncher_SingleInstance");
@@ -17441,15 +17450,14 @@ static class Program
             }
         }
         catch { }
-        try { SetProcessDPIAware(); } catch { }
         Application.EnableVisualStyles();
-        if (Canvas.Sim) try { Directory.CreateDirectory(Canvas.DataDir); } catch { }
+        if (SimMode.Active) try { Directory.CreateDirectory(SimMode.Dir); } catch { }
         if (!Lang.Chosen()) Lang.Ask();
         float k = 1f;
         try { using (var gd = Graphics.FromHwnd(IntPtr.Zero)) k = Math.Max(1f, gd.DpiX / 96f); } catch { }
         var f = new Host();
         f.AutoScaleMode = AutoScaleMode.None;
-        f.Text = Canvas.Sim ? "PLauncher — SIMULATION (session vierge)" : "PLauncher";
+        f.Text = SimMode.Active ? "PLauncher — SIMULATION (session vierge)" : "PLauncher";
         f.ClientSize = new Size((int)(1100 * k), (int)(680 * k));
         f.MinimumSize = new Size((int)(720 * k), (int)(540 * k));
         f.StartPosition = FormStartPosition.CenterScreen;
