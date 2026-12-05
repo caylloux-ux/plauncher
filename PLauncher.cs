@@ -16534,8 +16534,8 @@ partial class Canvas
     long olPoints;
     int olShopCat;
     bool olShopBusy;
-    static readonly string[] ShopCatKey = { "chest", "text", "ring", "card", "bubble", "iconf", "title", "gicons" };
-    static readonly string[] ShopCatName = { "Coffres", "Couleurs de texte", "Anneaux de photo", "Cadres de profil", "Bulles de messages", "Cadres d'applications", "Titres", "Icônes de jeux" };
+    static readonly string[] ShopCatKey = { "text", "ring", "card", "bubble", "iconf", "title", "gicons", "chest" };
+    static readonly string[] ShopCatName = { "Couleurs de texte", "Anneaux de photo", "Cadres de profil", "Bulles de messages", "Cadres d'applications", "Titres", "Icônes de jeux", "Coffres" };
 
     void OlLoadShop()
     {
@@ -16683,29 +16683,17 @@ partial class Canvas
             using (var pen = new Pen(Color.FromArgb(120, Gold), 1f)) g.DrawPath(pen, p);
         }
         Txt(g, (ShopAdmin ? "∞" : olPoints.ToString("N0")) + " points", fB, Gold, bal, sfCM);
-        int cyy = a.Y + 106;
+        int cy0 = a.Y + 106;
         for (int i = 0; i < ShopCatName.Length; i++)
         {
-            bool feat = i == 0;
-            var cr = new Rectangle(left.X + 8, cyy, side - 16, feat ? 52 : 34);
-            cyy += feat ? 62 : 38;
+            var cr = new Rectangle(left.X + 8, cy0 + i * 38, side - 16, 34);
             bool on = i == olShopCat;
             using (var p = RA(cr, 8))
             {
-                if (feat)
-                {
-                    using (var lb = new LinearGradientBrush(cr, Color.FromArgb(on ? 255 : 235, 250, 205, 90), Color.FromArgb(on ? 255 : 235, 205, 130, 30), 90f)) g.FillPath(lb, p);
-                    using (var pen = new Pen(Color.FromArgb(on ? 255 : 150, 255, 240, 170), on ? 2.5f : 1.2f)) g.DrawPath(pen, p);
-                }
-                else if (on) using (var b = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(b, p);
+                if (on) using (var b = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(b, p);
                 else if (cr.Contains(mouse)) using (var b = new SolidBrush(Color.FromArgb(18, tint))) g.FillPath(b, p);
             }
-            if (feat)
-            {
-                DrawStar(g, cr.X + 22, cr.Y + cr.Height / 2f, 9f, Color.FromArgb(120, 70, 0), true);
-                Txt(g, "COFFRES", fT, Color.FromArgb(50, 28, 0), new RectangleF(cr.X + 40, cr.Y, cr.Width - 44, cr.Height), sfLM);
-            }
-            else Txt(g, ShopCatName[i], fN, on ? Gold : cText, new RectangleF(cr.X + 12, cr.Y, cr.Width - 16, cr.Height), sfLM);
+            Txt(g, ShopCatName[i], fN, on ? Gold : cText, new RectangleF(cr.X + 12, cr.Y, cr.Width - 16, cr.Height), sfLM);
             int ci = i;
             OlAdd(cr, delegate { olShopCat = ci; olSy = 0; olShopMsg = null; });
         }
@@ -16792,15 +16780,11 @@ partial class Canvas
     // ================= 0.3.1 : coffres, échanges, cache local =================
     static readonly string[] ChestName = { "Coffre en bois", "Coffre de fer", "Coffre doré", "Coffre de cristal", "Coffre cosmique" };
     static readonly long[] ChestPrice = { 200, 400, 800, 1500, 2500 };
-    // probabilités (%) par niveau de rareté de la boutique : Bronze ... Starlight Galactic
     static readonly double[][] ChestW = {
-        new double[] { 50, 30, 13, 5, 1.6, 0.3, 0.1, 0, 0, 0 },
-        new double[] { 28, 30, 22, 12, 6, 1.5, 0.4, 0.1, 0, 0 },
-        new double[] { 10, 18, 24, 22, 14, 8, 3, 0.8, 0.2, 0 },
-        new double[] { 3, 6, 12, 18, 24, 20, 10, 5, 1.5, 0.5 },
-        new double[] { 0, 1, 3, 6, 12, 20, 25, 18, 10, 5 } };
-    static readonly int[] ChestTier = { 0, 2, 4, 6, 9 };
-    static readonly Color[] ClsCol = CosmCM;
+        new double[] { 70, 22, 6, 1.8, 0.2 }, new double[] { 45, 35, 15, 4.5, 0.5 }, new double[] { 20, 35, 30, 13, 2 },
+        new double[] { 5, 20, 38, 28, 9 }, new double[] { 0, 5, 25, 40, 30 } };
+    static readonly string[] ClsName = { "Commun", "Peu commun", "Rare", "Épique", "Légendaire" };
+    static readonly Color[] ClsCol = { Color.FromArgb(160, 165, 178), Color.FromArgb(90, 200, 120), Color.FromArgb(80, 150, 245), Color.FromArgb(180, 105, 235), Color.FromArgb(245, 190, 60) };
     static readonly string[] KindList = { "text", "ring", "card", "bubble", "iconf", "title" };
     static readonly string[] KindName = { "Couleur de texte", "Anneau de photo", "Cadre de profil", "Bulle de messages", "Cadre d'application", "Titre" };
     static readonly string[] KindShort = { "Texte", "Anneau", "Cadre profil", "Bulle", "Cadre app", "Titre" };
@@ -17125,7 +17109,7 @@ partial class Canvas
         {
             olShopBusy = false;
             if (sc != 200 || jo == null) { olShopMsg = OlErr(sc, jo); Invalidate(); return; }
-            chId = Js.S(jo, "id") ?? "text:0"; chCls = Math.Max(0, Math.Min(9, (int)Js.N(jo, "cls")));
+            chId = Js.S(jo, "id") ?? "text:0"; chCls = Math.Max(0, Math.Min(4, (int)Js.N(jo, "cls")));
             chRefund = Js.N(jo, "refund"); chPts = Js.N(jo, "points"); chCi = ci;
             var rnd = new Random();
             chJit = rnd.Next(-42, 43);
@@ -17134,9 +17118,9 @@ partial class Canvas
             {
                 if (i == ChWin) { chStrip.Add(chId); continue; }
                 double x = rnd.NextDouble() * 100; int cls = 0;
-                for (int j = 0; j < 10; j++) { cls = j; if (x < ChestW[ci][j]) break; x -= ChestW[ci][j]; }
-                if (ChestW[ci][cls] <= 0) cls = Math.Min(9, cls + 1);
-                chStrip.Add(KindList[rnd.Next(5)] + ":" + cls);
+                for (int j = 0; j < 5; j++) { cls = j; if (x < ChestW[ci][j]) break; x -= ChestW[ci][j]; }
+                if (ChestW[ci][cls] <= 0) cls = Math.Min(4, cls + 1);
+                chStrip.Add(KindList[rnd.Next(5)] + ":" + (cls * 2 + rnd.Next(2)));
             }
             chPhase = 1; chT0 = Environment.TickCount; chDur = 6200;
             if (chTimer == null)
@@ -17164,39 +17148,34 @@ partial class Canvas
 
     static void DrawChestIcon(Graphics g, Rectangle r, Color c)
     {
-        int w = Math.Min(r.Width - 40, 130), h = (int)(w * 0.8);
-        var b0 = new Rectangle(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2, w, h);
-        Color dk = Color.FromArgb(Math.Max(0, c.R / 3), Math.Max(0, c.G / 3), Math.Max(0, c.B / 3));
-        Color lt = Color.FromArgb(Math.Min(255, c.R + 60), Math.Min(255, c.G + 60), Math.Min(255, c.B + 60));
-        using (var b = new SolidBrush(Color.FromArgb(90, 0, 0, 0))) g.FillEllipse(b, b0.X + 4, b0.Bottom - 6, w - 8, 14);
+        int w = Math.Min(r.Width - 20, 96), h = (int)(w * 0.78);
+        var b0 = new Rectangle(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2 + 4, w, h);
         var body = new Rectangle(b0.X, b0.Y + h * 4 / 10, w, h * 6 / 10);
-        var lid = new Rectangle(b0.X - 3, b0.Y, w + 6, h * 5 / 10);
-        using (var lb = new LinearGradientBrush(body, Color.FromArgb(Math.Min(255, c.R / 2 + 30), Math.Min(255, c.G / 2 + 30), Math.Min(255, c.B / 2 + 30)), dk, 90f)) g.FillRectangle(lb, body);
-        for (int k = 1; k < 4; k++) using (var pen = new Pen(Color.FromArgb(70, 0, 0, 0), 1.5f)) g.DrawLine(pen, body.X, body.Y + k * body.Height / 4, body.Right, body.Y + k * body.Height / 4);
-        using (var pth = new GraphicsPath())
+        var lid = new Rectangle(b0.X - 2, b0.Y, w + 4, h * 5 / 10);
+        Color dk = Color.FromArgb(Math.Max(0, c.R - 90), Math.Max(0, c.G - 90), Math.Max(0, c.B - 90));
+        using (var p = new GraphicsPath())
         {
-            pth.AddPie(lid.X, lid.Y, lid.Width, lid.Height * 2, 180, 180);
-            using (var lb = new LinearGradientBrush(lid, lt, c, 90f)) g.FillPath(lb, pth);
-            using (var pen = new Pen(dk, 2.5f)) g.DrawPath(pen, pth);
+            p.AddRectangle(body);
+            using (var b = new SolidBrush(dk)) g.FillPath(b, p);
         }
-        using (var pen = new Pen(dk, 2.5f)) g.DrawRectangle(pen, body);
-        using (var pen = new Pen(Color.FromArgb(235, 246, 212, 110), 5f))
+        using (var p = new GraphicsPath())
         {
-            g.DrawLine(pen, body.X + w / 5, lid.Y + lid.Height / 3, body.X + w / 5, body.Bottom);
-            g.DrawLine(pen, body.Right - w / 5, lid.Y + lid.Height / 3, body.Right - w / 5, body.Bottom);
+            p.AddPie(lid.X, lid.Y, lid.Width, lid.Height * 2, 180, 180);
+            using (var b = new SolidBrush(c)) g.FillPath(b, p);
+            using (var pen = new Pen(dk, 2f)) g.DrawPath(pen, p);
         }
-        using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 2f)) g.DrawArc(pen, lid.X + 8, lid.Y + 6, lid.Width - 16, lid.Height * 2 - 12, 200, 60);
-        var lk = new Rectangle(b0.X + w / 2 - 10, body.Y - 8, 20, 26);
-        using (var lb = new LinearGradientBrush(lk, Color.FromArgb(255, 236, 140), Color.FromArgb(200, 140, 30), 90f)) g.FillRectangle(lb, lk);
-        using (var pen = new Pen(dk, 2f)) g.DrawRectangle(pen, lk);
-        using (var b = new SolidBrush(dk)) g.FillEllipse(b, lk.X + 7, lk.Y + 7, 6, 6);
+        using (var pen = new Pen(dk, 2f)) g.DrawRectangle(pen, body);
+        using (var pen = new Pen(Color.FromArgb(200, 255, 255, 255), 2f)) { g.DrawLine(pen, body.X + w / 4, body.Y, body.X + w / 4, body.Bottom); g.DrawLine(pen, body.Right - w / 4, body.Y, body.Right - w / 4, body.Bottom); }
+        var lk = new Rectangle(b0.X + w / 2 - 8, body.Y - 6, 16, 20);
+        using (var b = new SolidBrush(Color.FromArgb(246, 212, 110))) g.FillRectangle(b, lk);
+        using (var pen = new Pen(dk, 1.5f)) g.DrawRectangle(pen, lk);
     }
 
     int DrawShopChests(Graphics g, Rectangle a, int x, int y, int w)
     {
         Txt(g, "Chaque coffre donne exactement 1 objet au hasard. Doublon : 40 % de la valeur de l'objet te sont rendus en points.", fS, cSub, new RectangleF(x, y, w, 36), sfLW);
         y += 40;
-        int cw = 210, chh = 460, gap = 16;
+        int cw = 176, chh = 300, gap = 12;
         int cols = Math.Max(1, (w + gap) / (cw + gap));
         bool adm = ShopAdmin;
         for (int i = 0; i < ChestName.Length; i++)
@@ -17204,51 +17183,20 @@ partial class Canvas
             int col = i % cols, row = i / cols;
             var cr = new Rectangle(x + col * (cw + gap), y + row * (chh + gap), cw, chh);
             if (cr.Bottom < a.Y || cr.Y > a.Bottom) continue;
-            Color cc = ClsCol[ChestTier[i]];
             OlCard(g, cr);
-            var art = new Rectangle(cr.X + 6, cr.Y + 6, cw - 12, cw - 12);          // carré
-            var st0 = g.Save();
-            using (var clip = RA(art, 10)) g.SetClip(clip, CombineMode.Intersect);
-            using (var lb = new LinearGradientBrush(art, Mix(cc, Color.Black, 0.55f), Mix(cc, Color.Black, 0.88f), 90f)) g.FillRectangle(lb, art);
-            using (var gp = new GraphicsPath())
+            var pr = new Rectangle(cr.X + 10, cr.Y + 10, cr.Width - 20, 92);
+            using (var p = RA(pr, 8)) using (var b = new SolidBrush(Mix(cBar, Color.Black, 0.38f))) g.FillPath(b, p);
+            DrawChestIcon(g, pr, ClsCol[Math.Min(4, i)]);
+            Txt(g, ChestName[i], fB, ClsCol[Math.Min(4, i)], new RectangleF(cr.X + 12, cr.Y + 106, cr.Width - 24, 20), sfLM);
+            var coin = new Rectangle(cr.X + 12, cr.Y + 132, 14, 14);
+            using (var b = new SolidBrush(Gold)) g.FillEllipse(b, coin);
+            Txt(g, ChestPrice[i].ToString("N0"), fB, cText, new RectangleF(cr.X + 32, cr.Y + 128, cr.Width - 44, 22), sfLM);
+            for (int j = 0; j < 5; j++)
             {
-                gp.AddEllipse(art.X - 20, art.Y + art.Height / 5, art.Width + 40, art.Height);
-                using (var pg = new PathGradientBrush(gp))
-                {
-                    pg.CenterColor = Color.FromArgb(150, cc); pg.SurroundColors = new Color[] { Color.FromArgb(0, cc) };
-                    g.FillPath(pg, gp);
-                }
-            }
-            {
-                int av = 118;                                               // photo de profil du joueur, avec l'anneau du niveau du coffre
-                var ar = new Rectangle(art.X + (art.Width - av) / 2, art.Y + (art.Height - 40 - av) / 2 + 8, av, av);
-                OlDrawAv(g, ar, OlPseudo);
-                CosmRing(g, ar, ChestTier[i], 6f);
-            }
-            using (var lb = new LinearGradientBrush(new Rectangle(art.X, art.Bottom - 54, art.Width, 54), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(215, 0, 0, 0), 90f)) g.FillRectangle(lb, art.X, art.Bottom - 54, art.Width, 54);
-            Txt(g, ChestName[i], fB, Color.White, new RectangleF(art.X, art.Bottom - 30, art.Width, 26), sfCM);
-            g.Restore(st0);
-            using (var p = RA(art, 10)) using (var pen = new Pen(Color.FromArgb(200, cc), 2f)) g.DrawPath(pen, p);
-            var chip = new Rectangle(art.X + 8, art.Y + 8, 84, 24);
-            using (var p = RA(chip, 12)) using (var b = new SolidBrush(Color.FromArgb(200, 10, 12, 20))) g.FillPath(b, p);
-            using (var b = new SolidBrush(Gold)) g.FillEllipse(b, chip.X + 8, chip.Y + 6, 12, 12);
-            Txt(g, ChestPrice[i].ToString("N0"), fB, Color.White, new RectangleF(chip.X + 24, chip.Y, chip.Width - 28, chip.Height), sfLM);
-            // barre des probabilités
-            var bar = new Rectangle(cr.X + 12, art.Bottom + 12, cw - 24, 8);
-            int bx2 = bar.X;
-            for (int j = 0; j < 10; j++)
-            {
-                int sw = (int)Math.Round(bar.Width * ChestW[i][j] / 100.0);
-                if (j == 9) sw = bar.Right - bx2;
-                if (sw > 0) using (var b = new SolidBrush(ClsCol[j])) g.FillRectangle(b, bx2, bar.Y, sw, bar.Height);
-                bx2 += sw;
-            }
-            for (int j = 0; j < 10; j++)
-            {
-                int ly = art.Bottom + 26 + j * 15;
+                int ly = cr.Y + 156 + j * 17;
                 using (var b = new SolidBrush(ClsCol[j])) g.FillEllipse(b, cr.X + 14, ly + 4, 8, 8);
-                Txt(g, CosmTierName[j], fS, cText, new RectangleF(cr.X + 28, ly, 110, 16), sfLM);
-                Txt(g, ChestW[i][j].ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " %", fS, ClsCol[j], new RectangleF(cr.X + 130, ly, cr.Width - 144, 16), sfRM);
+                Txt(g, ClsName[j], fS, cText, new RectangleF(cr.X + 28, ly, 90, 16), sfLM);
+                Txt(g, ChestW[i][j].ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " %", fS, ClsCol[j], new RectangleF(cr.X + 100, ly, cr.Width - 112, 16), sfRM);
             }
             int ci = i;
             OlBtn(g, new Rectangle(cr.X + 10, cr.Bottom - 40, cr.Width - 20, 30), "Ouvrir", delegate { OlChestOpen(ci); }, adm || olPoints >= ChestPrice[i]);
@@ -17264,7 +17212,7 @@ partial class Canvas
         OlAdd(a, delegate { });                                       // bloque les clics sur la boutique en dessous
         int w = Math.Min(a.Width - 40, 880);
         var vp = new Rectangle(a.X + (a.Width - w) / 2, a.Y + 70, w, 150);
-        Txt(g, ChestName[chCi], fT, ClsCol[ChestTier[chCi]], new RectangleF(vp.X, a.Y + 24, vp.Width, 34), sfCM);
+        Txt(g, ChestName[chCi], fT, ClsCol[Math.Min(4, chCi)], new RectangleF(vp.X, a.Y + 24, vp.Width, 34), sfCM);
         double u = Math.Min(1.0, (Environment.TickCount - chT0) / (double)chDur);
         if (chPhase == 2) u = 1.0;
         double e = 1.0 - Math.Pow(1.0 - u, 4.0);                      // part très vite, ralentit, s'arrête sur la récompense
@@ -17278,7 +17226,7 @@ partial class Canvas
         for (int i = first; i <= last; i++)
         {
             string id = chStrip[i]; int c0 = id.IndexOf(':');
-            string slot = id.Substring(0, c0); int idx = int.Parse(id.Substring(c0 + 1)), cls = idx;
+            string slot = id.Substring(0, c0); int idx = int.Parse(id.Substring(c0 + 1)), cls = idx / 2;
             var cell = new Rectangle(vp.X + (int)(i * ChPitch - off), vp.Y + 8, ChCell, vp.Height - 16);
             if (cell.Right < vp.X || cell.X > vp.Right) continue;
             using (var p = RA(cell, 8))
@@ -17308,10 +17256,10 @@ partial class Canvas
             return;
         }
         int c1 = chId.IndexOf(':');
-        string wslot = chId.Substring(0, c1); int widx = int.Parse(chId.Substring(c1 + 1)), wcls = widx;
+        string wslot = chId.Substring(0, c1); int widx = int.Parse(chId.Substring(c1 + 1)), wcls = widx / 2;
         Txt(g, "Tu as obtenu", fS, cSub, new RectangleF(vp.X, vp.Bottom + 22, vp.Width, 18), sfCM);
         Txt(g, ItemName(chId, false), fT, ClsCol[wcls], new RectangleF(vp.X, vp.Bottom + 40, vp.Width, 30), sfCM);
-        Txt(g, CosmTierName[wcls], fB, ClsCol[wcls], new RectangleF(vp.X, vp.Bottom + 72, vp.Width, 22), sfCM);
+        Txt(g, ClsName[wcls], fB, ClsCol[wcls], new RectangleF(vp.X, vp.Bottom + 72, vp.Width, 22), sfCM);
         var big = new Rectangle(mx - 110, vp.Bottom + 100, 220, 110);
         DrawShopPreview(g, big, wslot, widx);
         Txt(g, chRefund > 0 ? "Tu l'avais déjà : +" + chRefund.ToString("N0") + " points rendus." : "Ajouté à ta collection.", fN, Gold, new RectangleF(vp.X, big.Bottom + 8, vp.Width, 24), sfCM);
