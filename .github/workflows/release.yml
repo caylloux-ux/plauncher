@@ -1,0 +1,49 @@
+name: Publier PLauncher.exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'PLauncher.cs'
+      - 'PLauncher.ico'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-exe
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Securite - aucun code administrateur dans le depot public
+        shell: bash
+        run: |
+          if [ -e PLauncherDev.cs ] || [ -e prive ]; then echo "Fichier prive detecte dans le depot : arret."; exit 1; fi
+          if grep -q "AdmLoad\|AdmSaveSite\|partial void DevInit() {" PLauncher.cs; then echo "Code administrateur detecte dans PLauncher.cs : arret."; exit 1; fi
+      - name: Compiler
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (-not (Test-Path $csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+          $ico = @()
+          if (Test-Path PLauncher.ico) { $ico = @('/win32icon:PLauncher.ico') }
+          if (Test-Path PLauncher.exe) { Remove-Item PLauncher.exe }
+          & $csc /nologo /codepage:65001 /target:winexe /optimize+ @ico /out:PLauncher.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll PLauncher.cs
+          if (-not (Test-Path PLauncher.exe)) { throw "Echec de la compilation" }
+          (Get-FileHash PLauncher.exe -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii -NoNewline PLauncher.exe.sha256
+      - name: Publier l'exe et son empreinte
+        shell: bash
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f PLauncher.exe PLauncher.exe.sha256
+          if git diff --cached --quiet; then echo "Rien a publier."; else
+            git commit -m "PLauncher.exe (compile automatiquement)"
+            git pull --rebase
+            git push
+          fi
