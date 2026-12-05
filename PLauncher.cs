@@ -15682,9 +15682,8 @@ partial class Canvas
     {
         string priv = olMe != null ? Js.S(olMe, "privacy") : null;
         Txt(g, "Photo et confidentialité", fB, cText, new RectangleF(x, y, w, 22), sfLM); y += 28;
-        OlBtn(g, new Rectangle(x, y, 150, 32), "Changer la photo", delegate { OlPickAvatar(); }, false);
-        OlBtn(g, new Rectangle(x + 158, y, 100, 32), "Privé", delegate { OlPatch("{\"privacy\":\"private\"}"); }, priv != "public");
-        OlBtn(g, new Rectangle(x + 264, y, 100, 32), "Public", delegate { OlPatch("{\"privacy\":\"public\"}"); }, priv == "public");
+        OlBtn(g, new Rectangle(x, y, 100, 32), "Privé", delegate { OlPatch("{\"privacy\":\"private\"}"); }, priv != "public");
+        OlBtn(g, new Rectangle(x + 106, y, 100, 32), "Public", delegate { OlPatch("{\"privacy\":\"public\"}"); }, priv == "public");
         y += 48;
         if (olDraftAv != null || olDraftBn != null)
         {
@@ -17021,7 +17020,7 @@ partial class Canvas
         string rel = Js.S(P, "relation");
         bool pub = Js.S(P, "privacy") == "public";
         int by = ty + 142, bx = x + 140;
-        if (self) OlBtn(g, new Rectangle(bx, by, 170, 28), "Modifier mon profil", delegate { OlSetSub(3); }, true);
+        if (self) OlBtn(g, new Rectangle(bx, by, 170, 28), "Changer la photo", delegate { OlPickAvatar(); }, true);
         else
         {
             if (rel == "none") { OlBtn(g, new Rectangle(bx, by, 150, 28), pub ? "Suivre" : "Demander à suivre", delegate { OlProfRel("follow"); }, true); bx += 158; }
