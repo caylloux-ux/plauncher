@@ -15521,7 +15521,6 @@ partial class Canvas
         else if (olSub == 5) DrawOlProfile(g, a);
         else if (olSub == 6) DrawOlShop(g, a);
         else if (olSub == 7) DrawOlSpeedrun(g, a);
-        if (OlOn && OlLogged && (olSub == 1 || olSub == 4 || olSub == 5 || olSub == 7)) { int bpad = DrawSiteBanner(g, a); if (bpad > 0) olMax += bpad; }
         g.Restore(st);
     }
 
