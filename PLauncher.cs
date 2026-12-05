@@ -17219,7 +17219,12 @@ partial class Canvas
                     g.FillPath(pg, gp);
                 }
             }
-            DrawChestIcon(g, new Rectangle(art.X, art.Y + 8, art.Width, art.Height - 30), cc);
+            {
+                int av = 118;                                               // photo de profil du joueur, avec l'anneau du niveau du coffre
+                var ar = new Rectangle(art.X + (art.Width - av) / 2, art.Y + (art.Height - 40 - av) / 2 + 8, av, av);
+                OlDrawAv(g, ar, OlPseudo);
+                CosmRing(g, ar, ChestTier[i], 6f);
+            }
             using (var lb = new LinearGradientBrush(new Rectangle(art.X, art.Bottom - 54, art.Width, 54), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(215, 0, 0, 0), 90f)) g.FillRectangle(lb, art.X, art.Bottom - 54, art.Width, 54);
             Txt(g, ChestName[i], fB, Color.White, new RectangleF(art.X, art.Bottom - 30, art.Width, 26), sfCM);
             g.Restore(st0);
