@@ -6754,8 +6754,30 @@ partial class Canvas
         if ((pressed & 0x0020) != 0) PadKey(11);      // Back
     }
 
+    bool fsOn; FormBorderStyle fsStyle; FormWindowState fsState;
+    void ToggleFull()
+    {
+        var fm = FindForm(); if (fm == null) return;
+        if (!fsOn)
+        {
+            fsStyle = fm.FormBorderStyle; fsState = fm.WindowState;
+            fm.WindowState = FormWindowState.Normal;
+            fm.FormBorderStyle = FormBorderStyle.None;
+            fm.WindowState = FormWindowState.Maximized;
+            fsOn = true;
+        }
+        else
+        {
+            fm.FormBorderStyle = fsStyle;
+            fm.WindowState = fsState;
+            fsOn = false;
+        }
+        Relayout(); Invalidate();
+    }
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == Keys.F11) { ToggleFull(); return true; }
         if (perfPick != 0)
         {
             if (keyData == Keys.Escape) { PerfCancel(); return true; }
