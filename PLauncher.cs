@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("PLauncher")]
 [assembly: AssemblyDescription("Launcher de jeux et d'applications")]
 [assembly: AssemblyCopyright("PLauncher")]
-[assembly: AssemblyVersion("0.3.1.0")]
-[assembly: AssemblyFileVersion("0.3.1.0")]
+[assembly: AssemblyVersion("0.3.2.0")]
+[assembly: AssemblyFileVersion("0.3.2.0")]
 
 class App
 {
@@ -3246,7 +3246,7 @@ class PerfS
 partial class Canvas
 {
     const int SrchH = 36;
-    public const string Ver = "0.3.1";          // bump together with the AssemblyVersion lines at the top of the file
+    public const string Ver = "0.3.2";          // bump together with the AssemblyVersion lines at the top of the file
     string updTo;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string[] PlatNames = { "", "PC", "Steam", "Epic Games", "GOG", "Minecraft", "CurseForge", "Xbox", "EA", "Ubisoft", "Battle.net", "Autre" };
@@ -4550,6 +4550,7 @@ partial class Canvas
 
     void OpenPlat(PlatCard c)
     {
+        if (c.Name != null && c.Name.StartsWith("@")) { OpenFeature(c.Name.Substring(1)); return; }
         favOnly = false;
         if (srchBox != null && srchBox.Text.Length > 0) srchBox.Text = "";
         if (c.IsTag) { platF = null; tagF = c.Name; }
@@ -4776,7 +4777,20 @@ partial class Canvas
         foreach (var a in apps) a.Rect = Rectangle.Empty;
         homeSecs.Clear(); homePlats.Clear();
         int y = top + 6;
-        if (apps.Count == 0) return 240;
+        if (OlOn)
+        {
+            var hc = new HomeSec(); hc.Title = "Communauté"; hc.Y = y; homeSecs.Add(hc);
+            y += 44;
+            int fw = Math.Max(260, Math.Min(560, (availW - 20) / 2));
+            bool stack = availW < 2 * 260 + 20;
+            if (stack) fw = Math.Min(560, availW);
+            var fs1 = new PlatCard(); fs1.Name = "@speedrun"; fs1.R = new Rectangle(ML, y, fw, 124);
+            var fs2 = new PlatCard(); fs2.Name = "@mods";
+            fs2.R = stack ? new Rectangle(ML, y + 124 + 14, fw, 124) : new Rectangle(ML + fw + 20, y, fw, 124);
+            homePlats.Add(fs1); homePlats.Add(fs2);
+            y += (stack ? 124 * 2 + 14 : 124) + 22;
+        }
+        if (apps.Count == 0) return y - top + 240;
 
         const int cw = 150, gap = 20;
         var map = new Dictionary<string, PlatCard>();
@@ -5032,9 +5046,16 @@ partial class Canvas
         int mw = VW - sideW - 2 * ML;
         if (apps.Count == 0)
         {
-            Txt(g, "Ta bibliothèque est vide", fH, cText, new RectangleF(ML, navH + 50, mw, 34), sfLM);
+            int ey = 0;
+            if (OlOn)
+            {
+                foreach (var s0 in homeSecs) Txt(g, s0.Title, fH, cText, new RectangleF(ML, s0.Y, 520, 34), sfLM);
+                foreach (var c0 in homePlats) DrawPlatCard(g, c0);
+                ey = homePlats.Count > 0 ? Math.Max(0, homePlats[homePlats.Count - 1].R.Bottom + 30 - navH - 50) : 0;
+            }
+            Txt(g, "Ta bibliothèque est vide", fH, cText, new RectangleF(ML, navH + 50 + ey, mw, 34), sfLM);
             Txt(g, "Glisse des jeux ou des raccourcis ici, ou lance la recherche automatique dans les paramètres.", fN, cSub,
-                new RectangleF(ML, navH + 92, mw, 44), sfLW);
+                new RectangleF(ML, navH + 92 + ey, mw, 44), sfLW);
             g.Restore(st);
             return;
         }
@@ -5047,6 +5068,7 @@ partial class Canvas
 
     void DrawPlatCard(Graphics g, PlatCard c)
     {
+        if (c.Name != null && c.Name.StartsWith("@")) { DrawFeatureCard(g, c); return; }
         var R = c.R;
         var art = new Rectangle(R.X, R.Y, R.Width, R.Width);
         bool hot = hovPlat == c;
@@ -14145,6 +14167,14 @@ partial class Canvas
         string c = Js.S(jo, "error") ?? ("erreur " + sc);
         switch (c)
         {
+            case "bad_sr_name": return "Pseudo speedrun.com invalide.";
+            case "sr_not_found": return "Aucun compte speedrun.com avec ce pseudo.";
+            case "not_linked": return "Aucun compte speedrun.com lié.";
+            case "sr_unreachable": return "speedrun.com est injoignable, réessaie plus tard.";
+            case "sr_taken": return "Ce compte speedrun.com est déjà lié à un autre membre.";
+            case "modder_only": return "Réservé aux moddeurs.";
+            case "bad_link": return "Lien refusé (https uniquement, pas de raccourcisseur).";
+            case "ack_required": return "Tu dois accepter l'avertissement avant d'envoyer un lien.";
             case "not_enough": return "Pas assez de points.";
             case "need_post": return "Publie au moins un post pour débloquer ça.";
             case "owned": return "Tu possèdes déjà cet objet.";
@@ -14269,6 +14299,7 @@ partial class Canvas
 
     void OlEnterSub()
     {
+        if (olSub == 7) olSrAnimT0 = Environment.TickCount;
         if (!OlOn || !OlLogged) return;
         if (olSub == 1) { OlLoadFeed(true); if (olSecAt == 0 || Environment.TickCount - olSecAt > 300000) OlLoadSections(); }
         else if (olSub == 2) { if (olFriendsAt == 0 || Environment.TickCount - olFriendsAt > 60000) OlLoadFriends(); }
@@ -14276,6 +14307,7 @@ partial class Canvas
         else if (olSub == 3) { OlRefreshMe(); }
         else if (olSub == 5) { OlLoadProfile(); }
         else if (olSub == 6) { if (olShopJ == null || olShopAt == 0 || Environment.TickCount - olShopAt > 120000) OlLoadShop(); }
+        else if (olSub == 7) { OlLoadSr(false); if (olMe == null) OlRefreshMe(); }
     }
 
     void OlChips(Graphics g)
@@ -14287,6 +14319,8 @@ partial class Canvas
         {
             list.Add(new KeyValuePair<int, string>(2, "Messages"));
             list.Add(new KeyValuePair<int, string>(1, "Publications"));
+            list.Add(new KeyValuePair<int, string>(8, "Mods"));
+            list.Add(new KeyValuePair<int, string>(7, "Speedrun"));
             list.Add(new KeyValuePair<int, string>(5, "Profil"));
             list.Add(new KeyValuePair<int, string>(6, "Boutique"));
             if (olRole == "supporter") list.Add(new KeyValuePair<int, string>(4, "Validation"));
@@ -14298,13 +14332,16 @@ partial class Canvas
             int w = (int)g.MeasureString(kv.Value, fB).Width + 32;
             var r = new Rectangle(x, (navH - 38) / 2, w, 38);
             bool on = kv.Key == olSub || (kv.Key == 2 && olSub == 0);
+            if (olSub == 1) { if (kv.Key == 8) on = olPTab == 3; else if (kv.Key == 1) on = olPTab != 3; }
+            bool feat = kv.Key == 7 || kv.Key == 8;
             using (var p = RA(r, 10))
             {
+                if (feat && !on) using (var pen = new Pen(Color.FromArgb(120, Gold), 1f)) g.DrawPath(pen, p);
                 if (on) using (var b = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(b, p);
                 else if (btnHover == 0 && r.Contains(mouse)) using (var b = new SolidBrush(Color.FromArgb(18, tint))) g.FillPath(b, p);
                 if (on) using (var pen = new Pen(Color.FromArgb(150, Gold), 1f)) g.DrawPath(pen, p);
             }
-            Txt(g, kv.Value, fB, on ? Gold : cText, r, sfCM);
+            Txt(g, kv.Value, fB, on || feat ? Gold : cText, r, sfCM);
             if (kv.Key == 2 && (olUnread > 0 || olReq > 0))
                 using (var b = new SolidBrush(Color.FromArgb(226, 100, 100))) g.FillEllipse(b, r.Right - 14, r.Y + 5, 9, 9);
             olChipHits.Add(new KeyValuePair<Rectangle, int>(r, kv.Key));
@@ -14334,6 +14371,8 @@ partial class Canvas
     void OlChip(int id)
     {
         if (id == 5) olProfU = OlPseudo;
+        if (id == 8) { olPTab = 3; olFeed.Clear(); olFeedNext = 0; OlSetSub(1); return; }
+        if (id == 1 && olPTab == 3) { olPTab = 0; olFeed.Clear(); olFeedNext = 0; }
         if (id < 10) { OlSetSub(id); return; }
         bool h = false;
         DevChip(id, ref h);
@@ -14387,6 +14426,7 @@ partial class Canvas
         if (olSub == 3) { if (OlLogged && !olAdding) OlSaveBio(); else OlAuth(false); }
         else if (olSub == 1) { if (olFocus == 5) OlSendComment(); else if (olFocus == 13) { var sg = OlSecSuggest(OlVal(13)); string k13 = OlSecKey(OlVal(13)); if (k13.Length >= 2 && (sg.Count == 0 || sg[0] != k13) && sg.Count == 0) OlOpenSection(k13); else if (sg.Count > 0) OlOpenSection(sg[0]); } else OlPublish(); }
         else if (olSub == 2) { if (olFocus == 6) OlSearch(); else OlSendDm(OlVal(7).Trim(), null); }
+        else if (olSub == 7) OlSrLink(OlVal(15).Trim());
     }
 
     // ---------- dessin : primitives ----------
@@ -14530,6 +14570,7 @@ partial class Canvas
         else if (olSub == 4) DrawOlHeld(g, a);
         else if (olSub == 5) DrawOlProfile(g, a);
         else if (olSub == 6) DrawOlShop(g, a);
+        else if (olSub == 7) DrawOlSpeedrun(g, a);
         g.Restore(st);
     }
 
@@ -14729,7 +14770,7 @@ partial class Canvas
         if (!OlLogged || olAdding)
         {
             Txt(g, olAdding ? "Ajouter un compte" : "Compte Online", fT, cText, new RectangleF(x, y, w, 30), sfLM); y += 34;
-            Txt(g, "Un seul compte par appareil. Les nouveaux comptes sont privés par défaut.", fS, cSub, new RectangleF(x, y, w, 20), sfLM); y += 30;
+            Txt(g, "Un compte par appareil.", fS, cSub, new RectangleF(x, y, w, 20), sfLM); y += 30;
             OlFld(g, new Rectangle(x, y, w, 36), 0, "Pseudo", false); y += 44;
             OlFld(g, new Rectangle(x, y, w, 36), 1, "Mot de passe (8 caractères minimum)", true); y += 44;
             OlFld(g, new Rectangle(x, y, w, 36), 2, "Code de secours (seulement si mot de passe oublié)", false); y += 48;
@@ -14868,6 +14909,7 @@ partial class Canvas
         string q;
         if (olPTab == 1) q = "/v1/feed?only=pinned";
         else if (olPTab == 2) q = olSection == null ? null : "/v1/feed?section=" + Uri.EscapeDataString(olSection) + (!reset && olFeedNext > 0 ? "&before=" + olFeedNext : "");
+        else if (olPTab == 3) q = "/v1/feed?topic=mods" + (!reset && olFeedNext > 0 ? "&before=" + olFeedNext : "");
         else q = "/v1/feed" + (!reset && olFeedNext > 0 ? "?before=" + olFeedNext : "");
         if (q == null) { olFeedBusy = false; olFeed.Clear(); Invalidate(); return; }
         int myTab = olPTab;
@@ -14966,11 +15008,16 @@ partial class Canvas
         long wait = olNextPost - Environment.TickCount;
         if (wait > 0 && olNextPost != 0) { olPostMsg = "Prochaine publication possible dans " + (wait / 1000 / 60) + " min " + ((wait / 1000) % 60) + " s."; return; }
         if (olBusy) return;
+        string mlink = OlIsModder ? OlVal(14).Trim() : "";
+        if (mlink.Length > 0 && MessageBox.Show("Avant d'envoyer ce lien :\n\n- PLauncher n'héberge, ne vérifie et ne distribue aucun mod ni fichier.\n- Tu es seul responsable du contenu et du lien (droits d'auteur, conditions des jeux concernés).\n- N'envoie jamais de fichiers piratés ou protégés.\n\nTu confirmes ?", "Avertissement - Mods", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         olBusy = true; olPostMsg = "Publication…";
         Action<string> send = delegate (string media)
         {
             string secK = OlSecKey(OlVal(12));
-            string body = "{\"text\":" + Js.Q(text) + (media != null ? ",\"media\":" + Js.Q(media) : "") + (secK.Length >= 2 ? ",\"section\":" + Js.Q(secK) : "") + "}";
+            string extra = "";
+            if (olModKeys != null && olModKeys.Count > 0) { var ek = new List<string>(); foreach (string mk2 in olModKeys) ek.Add(Js.Q(mk2)); extra += ",\"media2\":[" + string.Join(",", ek.ToArray()) + "]"; }
+            if (mlink.Length > 0) extra += ",\"link\":" + Js.Q(mlink) + ",\"ack\":true";
+            string body = "{\"text\":" + Js.Q(text) + (media != null ? ",\"media\":" + Js.Q(media) : "") + (secK.Length >= 2 ? ",\"section\":" + Js.Q(secK) : "") + extra + "}";
             OlCall("POST", "/v1/posts", body, delegate (int sc, Dictionary<string, object> jo)
             {
                 olBusy = false;
@@ -14980,6 +15027,7 @@ partial class Canvas
                     olF[4] = ""; if (tbMode == 10 && olFocus == 4) { tbText = ""; tbPos = 0; }
                     olF[12] = ""; if (tbMode == 10 && olFocus == 12) { tbText = ""; tbPos = 0; }
                     olPostImg = null; olPostImgName = null; olSecAt = 0;
+                    olModImgs.Clear(); olModKeys = null; olF[14] = ""; if (tbMode == 10 && olFocus == 14) { tbText = ""; tbPos = 0; }
                     if (Js.S(jo, "status") == "held") olPostMsg = "Ta publication est en cours de vérification avant d'être affichée.";
                     else { olPostMsg = null; OlLoadFeed(true); }
                 }
@@ -14991,7 +15039,9 @@ partial class Canvas
                 Invalidate();
             });
         };
-        if (olPostImg != null)
+        olModKeys = null;
+        if (olModImgs.Count > 0) OlUploadMod(0, new List<string>(), send);
+        else if (olPostImg != null)
         {
             OlRaw("PUT", "/v1/media", olPostImg, "application/octet-stream", null, delegate (int sc, byte[] bytes)
             {
@@ -15095,7 +15145,12 @@ partial class Canvas
             foreach (System.Text.RegularExpressions.Match lm in System.Text.RegularExpressions.Regex.Matches(txt, @"https?://[^\s<>""]+"))
                 if (links.Count < 3) links.Add(lm.Value);
         int lkH = links.Count * 24;
-        int imgH = mk != null ? 320 : 0;
+        var mxs = new List<string>();
+        foreach (object mo in Js.A(p, "mx")) { string ms0 = mo as string; if (ms0 != null && mxs.Count < 2) mxs.Add(ms0); }
+        string plink = Js.S(p, "link");
+        int lnH = string.IsNullOrEmpty(plink) ? 0 : 66;
+        int thH = mk != null && mxs.Count > 0 ? 100 : 0;
+        int imgH = mk != null ? (mxs.Count > 0 ? 200 : 320) : 0;
         bool openC = olOpenPost == id;
         int cH = 0;
         if (openC)
@@ -15103,7 +15158,7 @@ partial class Canvas
             cH = 44;
             foreach (object cx in olCmts) cH += 8 + Math.Max(20, OlTextH(g, Js.S(cx, "text") ?? "", fS, w - 60)) + 16;
         }
-        int h = 56 + th + lkH + (imgH > 0 ? imgH + 8 : 0) + 44 + cH;
+        int h = 56 + th + lkH + (imgH > 0 ? imgH + 8 : 0) + (thH > 0 ? thH + 8 : 0) + (lnH > 0 ? lnH + 8 : 0) + 44 + cH;
         var card = new Rectangle(x, y, w, h);
         if (card.Bottom >= olView.Y && card.Y <= olView.Bottom)
         {
@@ -15119,7 +15174,8 @@ partial class Canvas
                 int bx2 = x + 60 + (int)g.MeasureString(ps, fB).Width + 8;
                 string pb2 = Js.S(p, "badge");
                 OlBadge(g, pb2, bx2, y + 12);
-                OlTitlePill(g, pcs2, bx2 + (pb2 != null ? OlBadgeW(g, pb2) : 0), y + 11);
+                int tw2 = OlTitlePill(g, pcs2, bx2 + (pb2 != null ? OlBadgeW(g, pb2) : 0), y + 11);
+                OlTagPills(g, Js.S(p, "tg"), bx2 + (pb2 != null ? OlBadgeW(g, pb2) : 0) + tw2 + 4, y + 11);
             }
             string agoT = OlAgo(Js.N(p, "created_at"));
             Txt(g, agoT, fS, cSub, new RectangleF(x + 60, y + 29, w - 200, 18), sfLM);
@@ -15150,6 +15206,33 @@ partial class Canvas
                 var box = new Rectangle(x + 14, cy + 4, w - 28, imgH);
                 if (im != null) OlDrawFrame(g, im, box); else { using (var pf = RA(box, 12)) using (var bf = new SolidBrush(Color.FromArgb(24, 24, 28))) g.FillPath(bf, pf); Txt(g, "Photo (chargement ou expirée)", fS, cSub, box, sfCM); }
                 cy += imgH + 8;
+                if (thH > 0)
+                {
+                    int tw3 = (w - 28 - 8 * (mxs.Count - 1)) / mxs.Count;
+                    for (int ti2 = 0; ti2 < mxs.Count; ti2++)
+                    {
+                        Image im2 = OlMediaImg(mxs[ti2], false);
+                        var tb2 = new Rectangle(x + 14 + ti2 * (tw3 + 8), cy + 4, tw3, thH);
+                        if (im2 != null) OlDrawFrame(g, im2, tb2); else { using (var pf = RA(tb2, 10)) using (var bf = new SolidBrush(Color.FromArgb(24, 24, 28))) g.FillPath(bf, pf); }
+                        string mkk = mxs[ti2];
+                        OlAdd(tb2, delegate { OlOpenMedia(mkk); });
+                    }
+                    cy += thH + 8;
+                }
+            }
+            if (lnH > 0)
+            {
+                var lk = new Rectangle(x + 14, cy + 4, w - 28, lnH - 4);
+                using (var pl = RA(lk, 8))
+                {
+                    using (var bl = new SolidBrush(Color.FromArgb(30, 176, 120, 255))) g.FillPath(bl, pl);
+                    using (var pn2 = new Pen(Color.FromArgb(140, 176, 120, 255), 1f)) g.DrawPath(pn2, pl);
+                }
+                Txt(g, "Lien : " + OlHost(plink), fB, cText, new RectangleF(lk.X + 12, lk.Y + 6, lk.Width - 140, 20), sfLM);
+                Txt(g, "Lien externe non vérifié.", fS, cSub, new RectangleF(lk.X + 12, lk.Y + 28, lk.Width - 140, 20), sfLM);
+                string plu = plink;
+                OlBtn(g, new Rectangle(lk.Right - 118, lk.Y + 12, 106, 30), "Ouvrir...", delegate { OlOpenModLink(plu); }, false);
+                cy += lnH + 8;
             }
             bool liked = Js.B(p, "liked");
             var lb = new Rectangle(x + 14, cy + 6, 110, 28);
@@ -15188,7 +15271,10 @@ partial class Canvas
     void DrawOlPosts(Graphics g, Rectangle a)
     {
         int w = Math.Min(660, a.Width - 40), x = OlColX(a, w), y = a.Y + 16 - olSy;
-        var box = new Rectangle(x, y, w, 128);
+        if (olPTab == 3) y = DrawModsHeader(g, x, y, w);
+        bool mdr = OlIsModder && olEditId == 0;
+        int ex = mdr ? 40 : 0;
+        var box = new Rectangle(x, y, w, 128 + ex);
         OlCard(g, box);
         OlFld(g, new Rectangle(x + 12, y + 12, w - 24, 38), 4, "Écris une publication (2000 caractères maximum)", false);
         string left = null;
@@ -15199,8 +15285,11 @@ partial class Canvas
             OlBtn(g, new Rectangle(x + 12, y + 60, 110, 30), "Annuler", delegate { olEditId = 0; olF[4] = ""; if (tbMode == 10 && olFocus == 4) { tbText = ""; tbPos = 0; } olPostMsg = null; }, false);
             left = "Modification d'une publication (possible jusqu'à 3 h après l'envoi).";
         }
+        else if (mdr) OlBtn(g, new Rectangle(x + 12, y + 60, 110, 30), "Photos " + olModImgs.Count + "/3", delegate { OlPickModImage(); }, false);
         else OlBtn(g, new Rectangle(x + 12, y + 60, 110, 30), olPostImg != null ? "Photo (ajoutée)" : "Photo", delegate { OlPickPostImage(); }, false);
-        if (olPostImg != null && olEditId == 0) OlBtn(g, new Rectangle(x + 128, y + 60, 90, 30), "Retirer", delegate { olPostImg = null; olPostImgName = null; }, false);
+        if (mdr && olModImgs.Count > 0) OlBtn(g, new Rectangle(x + 128, y + 60, 90, 30), "Retirer", delegate { olModImgs.Clear(); }, false);
+        else if (olPostImg != null && olEditId == 0) OlBtn(g, new Rectangle(x + 128, y + 60, 90, 30), "Retirer", delegate { olPostImg = null; olPostImgName = null; }, false);
+        if (mdr) OlFld(g, new Rectangle(x + 12, y + 96, w - 24, 30), 14, "Lien du mod (https://...) - facultatif", false);
         OlBtn(g, new Rectangle(x + w - 132, y + 60, 120, 30), olEditId != 0 ? "Enregistrer" : "Publier", delegate { OlPublish(); }, true);
         if (olEditId == 0) OlFld(g, new Rectangle(x + 226, y + 60, Math.Max(120, w - 226 - 144), 30), 12, "# Section (facultatif)", false);
         if (olEditId == 0 && tbMode == 10 && olFocus == 12)
@@ -15209,13 +15298,13 @@ partial class Canvas
             string typed12 = OlVal(12), key12 = OlSecKey(typed12);
             var sgc = OlSecSuggest(typed12);
             if (key12.Length >= 2 && !sgc.Contains(key12)) sgc.Insert(0, key12);
-            Txt(g, "Sections :", fS, cSub, new RectangleF(sx2, y + 98, 70, 18), sfLM); sx2 += 72;
+            Txt(g, "Sections :", fS, cSub, new RectangleF(sx2, y + 98 + ex, 70, 18), sfLM); sx2 += 72;
             foreach (string sn in sgc)
             {
                 if (sx2 > x + w - 90) break;
                 string lbl = "#" + sn + (OlSecKey(typed12) == sn && !OlSecExists(sn) ? " (nouvelle)" : "");
                 int pw = (int)g.MeasureString(lbl, fS).Width + 16;
-                var pr2 = new Rectangle(sx2, y + 96, pw, 22);
+                var pr2 = new Rectangle(sx2, y + 96 + ex, pw, 22);
                 using (var pp2 = RA(pr2, 11)) using (var pb2 = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(pb2, pp2);
                 Txt(g, lbl, fS, Gold, pr2, sfCM);
                 string pick = sn;
@@ -15223,12 +15312,12 @@ partial class Canvas
                 sx2 += pw + 6;
             }
         }
-        else Txt(g, left ?? olPostMsg ?? "Vérifié par Plume avant affichage. Photos : 3 par jour, 1 par heure.", fS, cSub, new RectangleF(x + 12, y + 96, w - 24, 22), sfLM);
-        y += 140;
+        else Txt(g, left ?? olPostMsg ?? "Vérifié par Plume avant affichage.", fS, cSub, new RectangleF(x + 12, y + 96 + ex, w - 24, 22), sfLM);
+        y += 140 + ex;
         {
-            string[] tn = { "Principal", "Épinglés", olSection != null && olPTab == 2 ? "Section #" + olSection : "Section" };
+            string[] tn = { "Principal", "Épinglés", olSection != null && olPTab == 2 ? "Section #" + olSection : "Section", "Mods" };
             int px0 = x;
-            for (int ti = 0; ti < 3; ti++)
+            for (int ti = 0; ti < 4; ti++)
             {
                 int pw = (int)g.MeasureString(tn[ti], fB).Width + 32;
                 var pr = new Rectangle(px0, y, pw, 32);
@@ -15263,7 +15352,7 @@ partial class Canvas
                 sx3 += pw + 6;
             }
             y += 38;
-            if (olSection == null) { Txt(g, "Aucune section pour l'instant : publie avec « # Section » pour en créer une.", fS, cSub, new RectangleF(x, y, w, 24), sfLM); y += 30; }
+            if (olSection == null) { Txt(g, "Aucune section. Publie avec « # Section » pour en créer une.", fS, cSub, new RectangleF(x, y, w, 24), sfLM); y += 30; }
         }
         if (olPTab == 1) foreach (var pn in olPinned) y = OlDrawPost(g, x, y, w, pn, true);
         else foreach (var pf in olFeed) y = OlDrawPost(g, x, y, w, pf, false);
@@ -15307,7 +15396,7 @@ partial class Canvas
     {
         int w = Math.Min(660, a.Width - 40), x = OlColX(a, w), y = a.Y + 16 - olSy;
         Txt(g, "Publications en attente de validation", fT, cText, new RectangleF(x, y, w, 30), sfLM); y += 32;
-        Txt(g, "Plume a mis ces publications de côté. Croix verte : autoriser. Croix rouge : supprimer définitivement.", fS, cSub, new RectangleF(x, y, w, 20), sfLM); y += 30;
+        Txt(g, "Retenues par Plume. Croix verte : autoriser, rouge : supprimer.", fS, cSub, new RectangleF(x, y, w, 20), sfLM); y += 30;
         if (olHeld.Count == 0) Txt(g, "Rien à valider.", fN, cSub, new RectangleF(x, y + 20, w, 30), sfCM);
         foreach (var hp in olHeld)
         {
@@ -15730,7 +15819,7 @@ partial class Canvas
             }
             if (t.Length > 0) Txt(g, t, fN, mine ? Color.FromArgb(40, 30, 0) : cText, new RectangleF(bx + 12, cy + 2, bw - 24, hs[i] - 12), sfLW);
         }
-        if (olMsgs.Count == 0) Txt(g, "Aucun message. Plume analyse localement les messages sur ton PC.", fS, cSub, conv, sfCM);
+        if (olMsgs.Count == 0) Txt(g, "Aucun message.", fS, cSub, conv, sfCM);
         g.Restore(st);
         if (olGifStrip)
         {
@@ -15957,7 +16046,8 @@ partial class Canvas
             int bxp = x + 140 + Math.Min((int)g.MeasureString(u, fT).Width, w - 330) + 10;
             string pbd = Js.S(P, "badge");
             OlBadge(g, pbd, bxp, ty + 26);
-            OlTitlePill(g, pcs, bxp + (pbd != null ? OlBadgeW(g, pbd) : 0), ty + 28);
+            int tpw = OlTitlePill(g, pcs, bxp + (pbd != null ? OlBadgeW(g, pbd) : 0), ty + 28);
+            OlTagPills(g, TagsOf(P.ContainsKey("tags") ? P["tags"] : null), bxp + (pbd != null ? OlBadgeW(g, pbd) : 0) + tpw + 4, ty + 28);
         }
         string bio = Js.S(P, "bio") ?? "";
         Txt(g, bio.Length > 0 ? bio : (self ? "Ajoute une description dans l'onglet Compte." : ""), fS, bio.Length > 0 ? hc : hs, new RectangleF(x + 140, ty + 54, w - 160, 36), sfLW);
@@ -16014,7 +16104,7 @@ partial class Canvas
         {
             var pc = new Rectangle(x, y, w, 70);
             OlCard(g, pc);
-            Txt(g, "Compte privé : abonne-toi (et attends l'acceptation) pour voir ses jeux et ses publications.", fN, cSub, new RectangleF(pc.X + 18, pc.Y, pc.Width - 36, pc.Height), sfLM);
+            Txt(g, "Compte privé : abonne-toi pour voir son contenu.", fN, cSub, new RectangleF(pc.X + 18, pc.Y, pc.Width - 36, pc.Height), sfLM);
             y += 82;
         }
         else if (stt == null || Js.A(stt, "games").Count == 0)
@@ -16065,6 +16155,7 @@ partial class Canvas
             foreach (object gx in games) { long l = Js.N(gx, "l"); if (l > lastAt) { lastAt = l; lastN = Js.S(gx, "n"); } }
             if (lastN != null) { Txt(g, "Dernier jeu lancé : " + lastN + " (" + OlAgo(lastAt) + ")", fS, cSub, new RectangleF(x + 4, y, w, 20), sfLM); y += 28; }
         }
+        y = DrawProfSr(g, P, x, y, w, self);
         if (self)
         {
             y += 8;
@@ -16534,8 +16625,8 @@ partial class Canvas
     long olPoints;
     int olShopCat;
     bool olShopBusy;
-    static readonly string[] ShopCatKey = { "text", "ring", "card", "bubble", "iconf", "title", "gicons", "chest" };
-    static readonly string[] ShopCatName = { "Couleurs de texte", "Anneaux de photo", "Cadres de profil", "Bulles de messages", "Cadres d'applications", "Titres", "Icônes de jeux", "Coffres" };
+    static readonly string[] ShopCatKey = { "chest", "text", "ring", "card", "bubble", "iconf", "title", "gicons" };
+    static readonly string[] ShopCatName = { "Coffres", "Couleurs de texte", "Anneaux de photo", "Cadres de profil", "Bulles de messages", "Cadres d'applications", "Titres", "Icônes de jeux" };
 
     void OlLoadShop()
     {
@@ -16683,17 +16774,29 @@ partial class Canvas
             using (var pen = new Pen(Color.FromArgb(120, Gold), 1f)) g.DrawPath(pen, p);
         }
         Txt(g, (ShopAdmin ? "∞" : olPoints.ToString("N0")) + " points", fB, Gold, bal, sfCM);
-        int cy0 = a.Y + 106;
+        int cyy = a.Y + 106;
         for (int i = 0; i < ShopCatName.Length; i++)
         {
-            var cr = new Rectangle(left.X + 8, cy0 + i * 38, side - 16, 34);
+            bool feat = i == 0;
+            var cr = new Rectangle(left.X + 8, cyy, side - 16, feat ? 52 : 34);
+            cyy += feat ? 62 : 38;
             bool on = i == olShopCat;
             using (var p = RA(cr, 8))
             {
-                if (on) using (var b = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(b, p);
+                if (feat)
+                {
+                    using (var lb = new LinearGradientBrush(cr, Color.FromArgb(on ? 255 : 235, 250, 205, 90), Color.FromArgb(on ? 255 : 235, 205, 130, 30), 90f)) g.FillPath(lb, p);
+                    using (var pen = new Pen(Color.FromArgb(on ? 255 : 150, 255, 240, 170), on ? 2.5f : 1.2f)) g.DrawPath(pen, p);
+                }
+                else if (on) using (var b = new SolidBrush(Color.FromArgb(40, Gold))) g.FillPath(b, p);
                 else if (cr.Contains(mouse)) using (var b = new SolidBrush(Color.FromArgb(18, tint))) g.FillPath(b, p);
             }
-            Txt(g, ShopCatName[i], fN, on ? Gold : cText, new RectangleF(cr.X + 12, cr.Y, cr.Width - 16, cr.Height), sfLM);
+            if (feat)
+            {
+                DrawStar(g, cr.X + 22, cr.Y + cr.Height / 2f, 9f, Color.FromArgb(120, 70, 0), true);
+                Txt(g, "COFFRES", fT, Color.FromArgb(50, 28, 0), new RectangleF(cr.X + 40, cr.Y, cr.Width - 44, cr.Height), sfLM);
+            }
+            else Txt(g, ShopCatName[i], fN, on ? Gold : cText, new RectangleF(cr.X + 12, cr.Y, cr.Width - 16, cr.Height), sfLM);
             int ci = i;
             OlAdd(cr, delegate { olShopCat = ci; olSy = 0; olShopMsg = null; });
         }
@@ -16703,7 +16806,7 @@ partial class Canvas
         double mult = 1.0;
         if (olShopJ != null) { object mv; if (olShopJ.TryGetValue("mult", out mv) && mv is double) mult = (double)mv; }
         if (olShopJ == null) { Txt(g, "Chargement de la boutique…", fN, cSub, new RectangleF(x, y, w, 30), sfLM); olMax = 0; return; }
-        if (admin) { Txt(g, "Administrateur : points infinis (les prix restent affichés).", fB, Gold, new RectangleF(x, y, w, 22), sfLM); y += 28; }
+        if (admin) { Txt(g, "Admin : points infinis.", fB, Gold, new RectangleF(x, y, w, 22), sfLM); y += 28; }
         else if (mult > 1.0) { Txt(g, "Ton rôle multiplie tes gains de points par " + mult.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".", fS, Gold, new RectangleF(x, y, w, 20), sfLM); y += 26; }
         if (olShopMsg != null) { Txt(g, olShopMsg, fN, Gold, new RectangleF(x, y, w, 24), sfLM); y += 30; }
         // quête d'invitation
@@ -16711,9 +16814,9 @@ partial class Canvas
             var inv = olShopJ.ContainsKey("invite") ? olShopJ["invite"] as Dictionary<string, object> : null;
             var qr = new Rectangle(x, y, w, 104);
             OlCard(g, qr);
-            Txt(g, "Quête : inviter des amis", fT, cText, new RectangleF(qr.X + 16, qr.Y + 8, qr.Width - 32, 28), sfLM);
+            Txt(g, "Invite des amis", fT, cText, new RectangleF(qr.X + 16, qr.Y + 8, qr.Width - 32, 28), sfLM);
             long need = inv != null ? Js.N(inv, "need") : 3, cnt = inv != null ? Js.N(inv, "count") : 0, dn = inv != null ? Js.N(inv, "done") : 0, mx = inv != null ? Js.N(inv, "max") : 3, rw = inv != null ? Js.N(inv, "reward") : 400;
-            Txt(g, "Obtiens 3 amis (abonnement dans les deux sens) parmi de NOUVEAUX comptes, créés après l'activation de la quête : +" + rw + " points.", fS, cSub, new RectangleF(qr.X + 16, qr.Y + 36, qr.Width - 190, 36), sfLW);
+            Txt(g, "3 nouveaux amis = +" + rw + " points.", fS, cSub, new RectangleF(qr.X + 16, qr.Y + 36, qr.Width - 190, 36), sfLW);
             bool active = inv != null && Js.B(inv, "active");
             if (active)
             {
@@ -16731,7 +16834,7 @@ partial class Canvas
             }
             y += 116;
         }
-        Txt(g, "Gagne des points : publier +5 · j'aime reçu +1 · commentaire reçu +2 · ta section utilisée par un autre +2 (plafond journalier).", fS, cSub, new RectangleF(x, y, w, 36), sfLW);
+        Txt(g, "Publier +5  ·  J'aime +1  ·  Commentaire +2", fS, cSub, new RectangleF(x, y, w, 36), sfLW);
         y += 44;
         string slot = ShopCatKey[olShopCat];
         Txt(g, ShopCatName[olShopCat], fT, cText, new RectangleF(x, y, w, 28), sfLM); y += 36;
@@ -16780,11 +16883,15 @@ partial class Canvas
     // ================= 0.3.1 : coffres, échanges, cache local =================
     static readonly string[] ChestName = { "Coffre en bois", "Coffre de fer", "Coffre doré", "Coffre de cristal", "Coffre cosmique" };
     static readonly long[] ChestPrice = { 200, 400, 800, 1500, 2500 };
+    // probabilités (%) par niveau de rareté de la boutique : Bronze ... Starlight Galactic
     static readonly double[][] ChestW = {
-        new double[] { 70, 22, 6, 1.8, 0.2 }, new double[] { 45, 35, 15, 4.5, 0.5 }, new double[] { 20, 35, 30, 13, 2 },
-        new double[] { 5, 20, 38, 28, 9 }, new double[] { 0, 5, 25, 40, 30 } };
-    static readonly string[] ClsName = { "Commun", "Peu commun", "Rare", "Épique", "Légendaire" };
-    static readonly Color[] ClsCol = { Color.FromArgb(160, 165, 178), Color.FromArgb(90, 200, 120), Color.FromArgb(80, 150, 245), Color.FromArgb(180, 105, 235), Color.FromArgb(245, 190, 60) };
+        new double[] { 50, 30, 13, 5, 1.6, 0.3, 0.1, 0, 0, 0 },
+        new double[] { 28, 30, 22, 12, 6, 1.5, 0.4, 0.1, 0, 0 },
+        new double[] { 10, 18, 24, 22, 14, 8, 3, 0.8, 0.2, 0 },
+        new double[] { 3, 6, 12, 18, 24, 20, 10, 5, 1.5, 0.5 },
+        new double[] { 0, 1, 3, 6, 12, 20, 25, 18, 10, 5 } };
+    static readonly int[] ChestTier = { 0, 2, 4, 6, 9 };
+    static readonly Color[] ClsCol = CosmCM;
     static readonly string[] KindList = { "text", "ring", "card", "bubble", "iconf", "title" };
     static readonly string[] KindName = { "Couleur de texte", "Anneau de photo", "Cadre de profil", "Bulle de messages", "Cadre d'application", "Titre" };
     static readonly string[] KindShort = { "Texte", "Anneau", "Cadre profil", "Bulle", "Cadre app", "Titre" };
@@ -17109,7 +17216,7 @@ partial class Canvas
         {
             olShopBusy = false;
             if (sc != 200 || jo == null) { olShopMsg = OlErr(sc, jo); Invalidate(); return; }
-            chId = Js.S(jo, "id") ?? "text:0"; chCls = Math.Max(0, Math.Min(4, (int)Js.N(jo, "cls")));
+            chId = Js.S(jo, "id") ?? "text:0"; chCls = Math.Max(0, Math.Min(9, (int)Js.N(jo, "cls")));
             chRefund = Js.N(jo, "refund"); chPts = Js.N(jo, "points"); chCi = ci;
             var rnd = new Random();
             chJit = rnd.Next(-42, 43);
@@ -17118,9 +17225,9 @@ partial class Canvas
             {
                 if (i == ChWin) { chStrip.Add(chId); continue; }
                 double x = rnd.NextDouble() * 100; int cls = 0;
-                for (int j = 0; j < 5; j++) { cls = j; if (x < ChestW[ci][j]) break; x -= ChestW[ci][j]; }
-                if (ChestW[ci][cls] <= 0) cls = Math.Min(4, cls + 1);
-                chStrip.Add(KindList[rnd.Next(5)] + ":" + (cls * 2 + rnd.Next(2)));
+                for (int j = 0; j < 10; j++) { cls = j; if (x < ChestW[ci][j]) break; x -= ChestW[ci][j]; }
+                if (ChestW[ci][cls] <= 0) cls = Math.Min(9, cls + 1);
+                chStrip.Add(KindList[rnd.Next(5)] + ":" + cls);
             }
             chPhase = 1; chT0 = Environment.TickCount; chDur = 6200;
             if (chTimer == null)
@@ -17148,34 +17255,39 @@ partial class Canvas
 
     static void DrawChestIcon(Graphics g, Rectangle r, Color c)
     {
-        int w = Math.Min(r.Width - 20, 96), h = (int)(w * 0.78);
-        var b0 = new Rectangle(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2 + 4, w, h);
+        int w = Math.Min(r.Width - 40, 130), h = (int)(w * 0.8);
+        var b0 = new Rectangle(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2, w, h);
+        Color dk = Color.FromArgb(Math.Max(0, c.R / 3), Math.Max(0, c.G / 3), Math.Max(0, c.B / 3));
+        Color lt = Color.FromArgb(Math.Min(255, c.R + 60), Math.Min(255, c.G + 60), Math.Min(255, c.B + 60));
+        using (var b = new SolidBrush(Color.FromArgb(90, 0, 0, 0))) g.FillEllipse(b, b0.X + 4, b0.Bottom - 6, w - 8, 14);
         var body = new Rectangle(b0.X, b0.Y + h * 4 / 10, w, h * 6 / 10);
-        var lid = new Rectangle(b0.X - 2, b0.Y, w + 4, h * 5 / 10);
-        Color dk = Color.FromArgb(Math.Max(0, c.R - 90), Math.Max(0, c.G - 90), Math.Max(0, c.B - 90));
-        using (var p = new GraphicsPath())
+        var lid = new Rectangle(b0.X - 3, b0.Y, w + 6, h * 5 / 10);
+        using (var lb = new LinearGradientBrush(body, Color.FromArgb(Math.Min(255, c.R / 2 + 30), Math.Min(255, c.G / 2 + 30), Math.Min(255, c.B / 2 + 30)), dk, 90f)) g.FillRectangle(lb, body);
+        for (int k = 1; k < 4; k++) using (var pen = new Pen(Color.FromArgb(70, 0, 0, 0), 1.5f)) g.DrawLine(pen, body.X, body.Y + k * body.Height / 4, body.Right, body.Y + k * body.Height / 4);
+        using (var pth = new GraphicsPath())
         {
-            p.AddRectangle(body);
-            using (var b = new SolidBrush(dk)) g.FillPath(b, p);
+            pth.AddPie(lid.X, lid.Y, lid.Width, lid.Height * 2, 180, 180);
+            using (var lb = new LinearGradientBrush(lid, lt, c, 90f)) g.FillPath(lb, pth);
+            using (var pen = new Pen(dk, 2.5f)) g.DrawPath(pen, pth);
         }
-        using (var p = new GraphicsPath())
+        using (var pen = new Pen(dk, 2.5f)) g.DrawRectangle(pen, body);
+        using (var pen = new Pen(Color.FromArgb(235, 246, 212, 110), 5f))
         {
-            p.AddPie(lid.X, lid.Y, lid.Width, lid.Height * 2, 180, 180);
-            using (var b = new SolidBrush(c)) g.FillPath(b, p);
-            using (var pen = new Pen(dk, 2f)) g.DrawPath(pen, p);
+            g.DrawLine(pen, body.X + w / 5, lid.Y + lid.Height / 3, body.X + w / 5, body.Bottom);
+            g.DrawLine(pen, body.Right - w / 5, lid.Y + lid.Height / 3, body.Right - w / 5, body.Bottom);
         }
-        using (var pen = new Pen(dk, 2f)) g.DrawRectangle(pen, body);
-        using (var pen = new Pen(Color.FromArgb(200, 255, 255, 255), 2f)) { g.DrawLine(pen, body.X + w / 4, body.Y, body.X + w / 4, body.Bottom); g.DrawLine(pen, body.Right - w / 4, body.Y, body.Right - w / 4, body.Bottom); }
-        var lk = new Rectangle(b0.X + w / 2 - 8, body.Y - 6, 16, 20);
-        using (var b = new SolidBrush(Color.FromArgb(246, 212, 110))) g.FillRectangle(b, lk);
-        using (var pen = new Pen(dk, 1.5f)) g.DrawRectangle(pen, lk);
+        using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 2f)) g.DrawArc(pen, lid.X + 8, lid.Y + 6, lid.Width - 16, lid.Height * 2 - 12, 200, 60);
+        var lk = new Rectangle(b0.X + w / 2 - 10, body.Y - 8, 20, 26);
+        using (var lb = new LinearGradientBrush(lk, Color.FromArgb(255, 236, 140), Color.FromArgb(200, 140, 30), 90f)) g.FillRectangle(lb, lk);
+        using (var pen = new Pen(dk, 2f)) g.DrawRectangle(pen, lk);
+        using (var b = new SolidBrush(dk)) g.FillEllipse(b, lk.X + 7, lk.Y + 7, 6, 6);
     }
 
     int DrawShopChests(Graphics g, Rectangle a, int x, int y, int w)
     {
-        Txt(g, "Chaque coffre donne exactement 1 objet au hasard. Doublon : 40 % de la valeur de l'objet te sont rendus en points.", fS, cSub, new RectangleF(x, y, w, 36), sfLW);
+        Txt(g, "1 objet au hasard. Doublon : 40 % rendus.", fS, cSub, new RectangleF(x, y, w, 36), sfLW);
         y += 40;
-        int cw = 176, chh = 300, gap = 12;
+        int cw = 210, chh = 460, gap = 16;
         int cols = Math.Max(1, (w + gap) / (cw + gap));
         bool adm = ShopAdmin;
         for (int i = 0; i < ChestName.Length; i++)
@@ -17183,20 +17295,51 @@ partial class Canvas
             int col = i % cols, row = i / cols;
             var cr = new Rectangle(x + col * (cw + gap), y + row * (chh + gap), cw, chh);
             if (cr.Bottom < a.Y || cr.Y > a.Bottom) continue;
+            Color cc = ClsCol[ChestTier[i]];
             OlCard(g, cr);
-            var pr = new Rectangle(cr.X + 10, cr.Y + 10, cr.Width - 20, 92);
-            using (var p = RA(pr, 8)) using (var b = new SolidBrush(Mix(cBar, Color.Black, 0.38f))) g.FillPath(b, p);
-            DrawChestIcon(g, pr, ClsCol[Math.Min(4, i)]);
-            Txt(g, ChestName[i], fB, ClsCol[Math.Min(4, i)], new RectangleF(cr.X + 12, cr.Y + 106, cr.Width - 24, 20), sfLM);
-            var coin = new Rectangle(cr.X + 12, cr.Y + 132, 14, 14);
-            using (var b = new SolidBrush(Gold)) g.FillEllipse(b, coin);
-            Txt(g, ChestPrice[i].ToString("N0"), fB, cText, new RectangleF(cr.X + 32, cr.Y + 128, cr.Width - 44, 22), sfLM);
-            for (int j = 0; j < 5; j++)
+            var art = new Rectangle(cr.X + 6, cr.Y + 6, cw - 12, cw - 12);          // carré
+            var st0 = g.Save();
+            using (var clip = RA(art, 10)) g.SetClip(clip, CombineMode.Intersect);
+            using (var lb = new LinearGradientBrush(art, Mix(cc, Color.Black, 0.55f), Mix(cc, Color.Black, 0.88f), 90f)) g.FillRectangle(lb, art);
+            using (var gp = new GraphicsPath())
             {
-                int ly = cr.Y + 156 + j * 17;
+                gp.AddEllipse(art.X - 20, art.Y + art.Height / 5, art.Width + 40, art.Height);
+                using (var pg = new PathGradientBrush(gp))
+                {
+                    pg.CenterColor = Color.FromArgb(150, cc); pg.SurroundColors = new Color[] { Color.FromArgb(0, cc) };
+                    g.FillPath(pg, gp);
+                }
+            }
+            {
+                int av = 118;                                               // photo de profil du joueur, avec l'anneau du niveau du coffre
+                var ar = new Rectangle(art.X + (art.Width - av) / 2, art.Y + (art.Height - 40 - av) / 2 + 8, av, av);
+                OlDrawAv(g, ar, OlPseudo);
+                CosmRing(g, ar, ChestTier[i], 6f);
+            }
+            using (var lb = new LinearGradientBrush(new Rectangle(art.X, art.Bottom - 54, art.Width, 54), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(215, 0, 0, 0), 90f)) g.FillRectangle(lb, art.X, art.Bottom - 54, art.Width, 54);
+            Txt(g, ChestName[i], fB, Color.White, new RectangleF(art.X, art.Bottom - 30, art.Width, 26), sfCM);
+            g.Restore(st0);
+            using (var p = RA(art, 10)) using (var pen = new Pen(Color.FromArgb(200, cc), 2f)) g.DrawPath(pen, p);
+            var chip = new Rectangle(art.X + 8, art.Y + 8, 84, 24);
+            using (var p = RA(chip, 12)) using (var b = new SolidBrush(Color.FromArgb(200, 10, 12, 20))) g.FillPath(b, p);
+            using (var b = new SolidBrush(Gold)) g.FillEllipse(b, chip.X + 8, chip.Y + 6, 12, 12);
+            Txt(g, ChestPrice[i].ToString("N0"), fB, Color.White, new RectangleF(chip.X + 24, chip.Y, chip.Width - 28, chip.Height), sfLM);
+            // barre des probabilités
+            var bar = new Rectangle(cr.X + 12, art.Bottom + 12, cw - 24, 8);
+            int bx2 = bar.X;
+            for (int j = 0; j < 10; j++)
+            {
+                int sw = (int)Math.Round(bar.Width * ChestW[i][j] / 100.0);
+                if (j == 9) sw = bar.Right - bx2;
+                if (sw > 0) using (var b = new SolidBrush(ClsCol[j])) g.FillRectangle(b, bx2, bar.Y, sw, bar.Height);
+                bx2 += sw;
+            }
+            for (int j = 0; j < 10; j++)
+            {
+                int ly = art.Bottom + 26 + j * 15;
                 using (var b = new SolidBrush(ClsCol[j])) g.FillEllipse(b, cr.X + 14, ly + 4, 8, 8);
-                Txt(g, ClsName[j], fS, cText, new RectangleF(cr.X + 28, ly, 90, 16), sfLM);
-                Txt(g, ChestW[i][j].ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " %", fS, ClsCol[j], new RectangleF(cr.X + 100, ly, cr.Width - 112, 16), sfRM);
+                Txt(g, CosmTierName[j], fS, cText, new RectangleF(cr.X + 28, ly, 110, 16), sfLM);
+                Txt(g, ChestW[i][j].ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " %", fS, ClsCol[j], new RectangleF(cr.X + 130, ly, cr.Width - 144, 16), sfRM);
             }
             int ci = i;
             OlBtn(g, new Rectangle(cr.X + 10, cr.Bottom - 40, cr.Width - 20, 30), "Ouvrir", delegate { OlChestOpen(ci); }, adm || olPoints >= ChestPrice[i]);
@@ -17212,7 +17355,7 @@ partial class Canvas
         OlAdd(a, delegate { });                                       // bloque les clics sur la boutique en dessous
         int w = Math.Min(a.Width - 40, 880);
         var vp = new Rectangle(a.X + (a.Width - w) / 2, a.Y + 70, w, 150);
-        Txt(g, ChestName[chCi], fT, ClsCol[Math.Min(4, chCi)], new RectangleF(vp.X, a.Y + 24, vp.Width, 34), sfCM);
+        Txt(g, ChestName[chCi], fT, ClsCol[ChestTier[chCi]], new RectangleF(vp.X, a.Y + 24, vp.Width, 34), sfCM);
         double u = Math.Min(1.0, (Environment.TickCount - chT0) / (double)chDur);
         if (chPhase == 2) u = 1.0;
         double e = 1.0 - Math.Pow(1.0 - u, 4.0);                      // part très vite, ralentit, s'arrête sur la récompense
@@ -17226,7 +17369,7 @@ partial class Canvas
         for (int i = first; i <= last; i++)
         {
             string id = chStrip[i]; int c0 = id.IndexOf(':');
-            string slot = id.Substring(0, c0); int idx = int.Parse(id.Substring(c0 + 1)), cls = idx / 2;
+            string slot = id.Substring(0, c0); int idx = int.Parse(id.Substring(c0 + 1)), cls = idx;
             var cell = new Rectangle(vp.X + (int)(i * ChPitch - off), vp.Y + 8, ChCell, vp.Height - 16);
             if (cell.Right < vp.X || cell.X > vp.Right) continue;
             using (var p = RA(cell, 8))
@@ -17256,10 +17399,10 @@ partial class Canvas
             return;
         }
         int c1 = chId.IndexOf(':');
-        string wslot = chId.Substring(0, c1); int widx = int.Parse(chId.Substring(c1 + 1)), wcls = widx / 2;
+        string wslot = chId.Substring(0, c1); int widx = int.Parse(chId.Substring(c1 + 1)), wcls = widx;
         Txt(g, "Tu as obtenu", fS, cSub, new RectangleF(vp.X, vp.Bottom + 22, vp.Width, 18), sfCM);
         Txt(g, ItemName(chId, false), fT, ClsCol[wcls], new RectangleF(vp.X, vp.Bottom + 40, vp.Width, 30), sfCM);
-        Txt(g, ClsName[wcls], fB, ClsCol[wcls], new RectangleF(vp.X, vp.Bottom + 72, vp.Width, 22), sfCM);
+        Txt(g, CosmTierName[wcls], fB, ClsCol[wcls], new RectangleF(vp.X, vp.Bottom + 72, vp.Width, 22), sfCM);
         var big = new Rectangle(mx - 110, vp.Bottom + 100, 220, 110);
         DrawShopPreview(g, big, wslot, widx);
         Txt(g, chRefund > 0 ? "Tu l'avais déjà : +" + chRefund.ToString("N0") + " points rendus." : "Ajouté à ta collection.", fN, Gold, new RectangleF(vp.X, big.Bottom + 8, vp.Width, 24), sfCM);
@@ -17276,4 +17419,566 @@ partial class Canvas
         int bw = 150, bx = mx - (bl.Count * bw + (bl.Count - 1) * 10) / 2;
         for (int i = 0; i < bl.Count; i++) { OlBtn(g, new Rectangle(bx + i * (bw + 10), by, bw, 34), bl[i].Key, bl[i].Value, i == 0); }
     }
+
+    // ================= 0.3.2 : speedrun, mods, tags =================
+    List<Dictionary<string, object>> olSrTop = new List<Dictionary<string, object>>();
+    int olSrTick, olSrView, olSrAnimT0 = -100000;
+    bool olSrBusy, olSrLoaded, olSrRefreshed;
+    string olSrMsg, olSrGame;
+    List<byte[]> olModImgs = new List<byte[]>();
+    List<string> olModKeys;
+    static string SrFile { get { return Path.Combine(dir, "srtop.json"); } }
+    static long NowMs() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
+    static double Dbl(Dictionary<string, object> d, string k) { object v; if (d != null && d.TryGetValue(k, out v) && v is double) return (double)v; return 0; }
+    static readonly Color SrGold = Color.FromArgb(255, 190, 60), SrSilver = Color.FromArgb(200, 208, 222), SrBronze = Color.FromArgb(205, 127, 70);
+
+    static string SrTime(double t)
+    {
+        long ms = (long)Math.Round(t * 1000), h = ms / 3600000, m = (ms / 60000) % 60, s = (ms / 1000) % 60, c = (ms % 1000) / 10;
+        if (h > 0) return h + ":" + m.ToString("00") + ":" + s.ToString("00") + "." + c.ToString("00");
+        if (m > 0) return m + ":" + s.ToString("00") + "." + c.ToString("00");
+        return s + "." + c.ToString("00") + " s";
+    }
+
+    static string TagsOf(object o)
+    {
+        var l = o as List<object>;
+        if (l == null) return o as string ?? "";
+        var sb = new System.Text.StringBuilder();
+        foreach (object x in l) { string s = x as string; if (s != null) { if (sb.Length > 0) sb.Append(','); sb.Append(s); } }
+        return sb.ToString();
+    }
+
+    bool OlIsModder
+    {
+        get
+        {
+            if (olAdmin) return true;
+            if (olMe == null) return false;
+            return ("," + TagsOf(olMe.ContainsKey("tags") ? olMe["tags"] : null) + ",").Contains(",modder,");
+        }
+    }
+
+    Dictionary<string, object> OwnSr() { return olMe != null && olMe.ContainsKey("sr") ? olMe["sr"] as Dictionary<string, object> : null; }
+
+    // pastilles « MODDEUR » / « SPEEDRUNNER » ; retourne la largeur utilisée
+    int OlTagPills(Graphics g, string csv, int x, int y)
+    {
+        int used = 0;
+        if (string.IsNullOrEmpty(csv)) return 0;
+        foreach (string t in csv.Split(','))
+        {
+            string label; Color c;
+            if (t == "modder") { label = "MODDEUR"; c = Color.FromArgb(176, 120, 255); }
+            else if (t == "speedrunner") { label = "SPEEDRUNNER"; c = Color.FromArgb(255, 176, 48); }
+            else continue;
+            int w = (int)g.MeasureString(label, fS).Width + 14;
+            var r = new Rectangle(x + used, y, w, 18);
+            using (var p = RA(r, 9))
+            {
+                using (var b = new SolidBrush(Color.FromArgb(46, c))) g.FillPath(b, p);
+                using (var pen = new Pen(Color.FromArgb(190, c), 1f)) g.DrawPath(pen, p);
+            }
+            Txt(g, label, fS, c, r, sfCM);
+            used += w + 6;
+        }
+        return used;
+    }
+
+    // ---------- chargement du classement (cache disque 15 min : un seul appel, lecture D1 côté serveur) ----------
+    void OlSrParse(byte[] bytes)
+    {
+        var jo = Js.Parse(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+        var nl = new List<Dictionary<string, object>>();
+        foreach (object o in Js.A(jo, "top")) { var d = o as Dictionary<string, object>; if (d != null) nl.Add(d); }
+        olSrTop = nl; olSrLoaded = true; olSrTick = Environment.TickCount;
+    }
+
+    void OlLoadSr(bool force)
+    {
+        if (olSrBusy) return;
+        if (!force && olSrLoaded && Environment.TickCount - olSrTick < 900000) { OlSrMaybeRefresh(); return; }
+        try
+        {
+            if (!force && File.Exists(SrFile) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(SrFile)).TotalMinutes < 15)
+            {
+                OlSrParse(File.ReadAllBytes(SrFile)); olSrTick = Environment.TickCount; Invalidate(); OlSrMaybeRefresh(); return;
+            }
+        }
+        catch { }
+        olSrBusy = true;
+        OlRaw("GET", "/v1/speedrun/top", null, null, null, delegate (int sc, byte[] bytes)
+        {
+            olSrBusy = false;
+            if (sc == 200 && bytes != null)
+            {
+                try { OlSrParse(bytes); File.WriteAllBytes(SrFile, bytes); } catch { }
+                OlSrMaybeRefresh();
+            }
+            else olSrMsg = OlErr(sc, null);
+            Invalidate();
+        });
+    }
+
+    void OlSrDrop() { olSrLoaded = false; try { File.Delete(SrFile); } catch { } }
+
+    // met à jour automatiquement ses propres temps (au plus une fois par session et si les données ont plus de 6 h)
+    void OlSrMaybeRefresh()
+    {
+        if (olSrRefreshed || !OlLogged) return;
+        foreach (var d in olSrTop)
+            if (string.Equals(Js.S(d, "u"), OlPseudo, StringComparison.OrdinalIgnoreCase))
+            {
+                olSrRefreshed = true;
+                if (NowMs() - Js.N(d, "at") > 6L * 3600 * 1000) OlSrRefreshNow(false);
+                return;
+            }
+    }
+
+    void OlSrRefreshNow(bool manual)
+    {
+        OlCall("POST", "/v1/speedrun/refresh", "{}", delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc == 200)
+            {
+                if (manual) olSrMsg = Js.B(jo, "cached") ? "Déjà à jour (mise à jour possible toutes les 30 minutes)." : "Tes temps ont été mis à jour.";
+                OlSrDrop(); OlLoadSr(true);
+            }
+            else if (manual) olSrMsg = OlErr(sc, jo);
+            Invalidate();
+        });
+    }
+
+    void OlSrLink(string name)
+    {
+        OlCall("PUT", "/v1/speedrun", "{\"name\":" + Js.Q(name) + "}", delegate (int sc, Dictionary<string, object> jo)
+        {
+            if (sc == 200)
+            {
+                long st = Js.N(jo, "state");
+                olSrMsg = st == 0 ? "Compte délié." : (st == 2 ? "Compte validé !" : "Demande envoyée : elle doit être validée avant que tu apparaisses au classement.");
+                olF[15] = ""; if (tbMode == 10 && olFocus == 15) { tbText = ""; tbPos = 0; }
+                OlRefreshMe(); OlSrDrop(); olSrRefreshed = false;
+            }
+            else olSrMsg = OlErr(sc, jo);
+            Invalidate();
+        });
+    }
+
+    void OlGoProfile(string pseudo) { OlOpenProfile(pseudo); }
+
+    // ---------- page Speedrun ----------
+    void DrawFeatureIcon(Graphics g, Rectangle r, bool speed, Color c, float spin = 0f)
+    {
+        int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+        if (speed)
+        {
+            var face = new Rectangle(r.X + 6, r.Y + 14, r.Width - 12, r.Width - 12);
+            using (var b = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillEllipse(b, face.X + 3, face.Y + 4, face.Width, face.Height);
+            using (var b = new LinearGradientBrush(face, Color.FromArgb(255, 252, 235), Color.FromArgb(255, 214, 120), 60f)) g.FillEllipse(b, face);
+            using (var pen = new Pen(Color.FromArgb(120, 60, 10), 4f)) g.DrawEllipse(pen, face);
+            using (var b = new SolidBrush(Color.FromArgb(120, 60, 10))) g.FillRectangle(b, cx - 7, r.Y + 3, 14, 11);
+            using (var pen = new Pen(Color.FromArgb(120, 60, 10), 3f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                float fcx = face.X + face.Width / 2f, fcy = face.Y + face.Height / 2f;
+                g.DrawLine(pen, fcx, fcy, fcx + face.Width * 0.24f, fcy - face.Height * 0.2f);
+                double ha = (-90.0 + spin) * Math.PI / 180.0;
+                g.DrawLine(pen, fcx, fcy, fcx + (float)Math.Cos(ha) * face.Height * 0.32f, fcy + (float)Math.Sin(ha) * face.Height * 0.32f);
+            }
+            for (int i = 0; i < 12; i++)
+            {
+                double an = i * Math.PI / 6;
+                float fcx = face.X + face.Width / 2f, fcy = face.Y + face.Height / 2f, rr = face.Width / 2f - 6f;
+                using (var pen = new Pen(Color.FromArgb(150, 120, 60, 10), 2f)) g.DrawLine(pen, fcx + (float)Math.Cos(an) * rr, fcy + (float)Math.Sin(an) * rr, fcx + (float)Math.Cos(an) * (rr - 5f), fcy + (float)Math.Sin(an) * (rr - 5f));
+            }
+            using (var b = new SolidBrush(Color.FromArgb(120, 60, 10))) g.FillEllipse(b, face.X + face.Width / 2f - 4f, face.Y + face.Height / 2f - 4f, 8f, 8f);
+        }
+        else
+        {
+            float R = r.Width * 0.46f, k = 0.866f;
+            var top = new PointF[] { new PointF(cx, cy - R), new PointF(cx + R * k, cy - R / 2), new PointF(cx, cy), new PointF(cx - R * k, cy - R / 2) };
+            var lf = new PointF[] { new PointF(cx - R * k, cy - R / 2), new PointF(cx, cy), new PointF(cx, cy + R), new PointF(cx - R * k, cy + R / 2) };
+            var rt = new PointF[] { new PointF(cx + R * k, cy - R / 2), new PointF(cx, cy), new PointF(cx, cy + R), new PointF(cx + R * k, cy + R / 2) };
+            using (var b = new SolidBrush(Color.FromArgb(250, 235, 220, 255))) g.FillPolygon(b, top);
+            using (var b = new SolidBrush(Color.FromArgb(250, 176, 130, 255))) g.FillPolygon(b, lf);
+            using (var b = new SolidBrush(Color.FromArgb(250, 120, 80, 220))) g.FillPolygon(b, rt);
+            using (var pen = new Pen(Color.FromArgb(70, 30, 140), 2.5f)) { pen.LineJoin = LineJoin.Round; g.DrawPolygon(pen, top); g.DrawPolygon(pen, lf); g.DrawPolygon(pen, rt); }
+        }
+    }
+
+    // grande carte de l'Accueil (Speedrun / Mods)
+    void DrawFeatureCard(Graphics g, PlatCard c)
+    {
+        var R = c.R;
+        bool hot = hovPlat == c, sp = c.Name == "@speedrun";
+        Color c1 = sp ? Color.FromArgb(255, 176, 40) : Color.FromArgb(150, 96, 255), c2 = sp ? Color.FromArgb(150, 50, 20) : Color.FromArgb(30, 50, 150);
+        using (var p = RA(R, 14))
+        {
+            Sh(g, p);
+            using (var br = new LinearGradientBrush(R, Mix(c1, Color.Black, hot ? 0.12f : 0.28f), Mix(c2, Color.Black, 0.45f), 20f)) g.FillPath(br, p);
+        }
+        var st = g.Save();
+        using (var clip = RA(R, 14)) g.SetClip(clip, CombineMode.Intersect);
+        using (var b = new SolidBrush(Color.FromArgb(hot ? 40 : 26, 255, 255, 255))) g.FillEllipse(b, R.Right - 190, R.Y - 70, 280, 280);
+        using (var b = new SolidBrush(Color.FromArgb(18, 255, 255, 255))) g.FillEllipse(b, R.Right - 90, R.Bottom - 80, 190, 190);
+        DrawFeatureIcon(g, new Rectangle(R.X + 24, R.Y + (R.Height - 88) / 2, 88, 88), sp, c1);
+        g.Restore(st);
+        int tx = R.X + 134;
+        Txt(g, sp ? "Speedrun" : "Mods", fH, Color.White, new RectangleF(tx, R.Y + 14, R.Width - tx + R.X - 60, 36), sfLM);
+        Txt(g, sp ? "Classement de la communauté" : "Créations des moddeurs", fS, Color.FromArgb(230, 255, 255, 255), new RectangleF(tx, R.Y + 54, R.Width - tx + R.X - 70, 22), sfLM);
+        string chip = sp ? "TOP COMMUNAUTÉ" : "NOUVEAU";
+        int cwid = (int)g.MeasureString(chip, fS).Width + 22;
+        var cr = new Rectangle(tx, R.Bottom - 36, cwid, 22);
+        using (var p = RA(cr, 11)) using (var b = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillPath(b, p);
+        using (var p = RA(cr, 11)) using (var pen = new Pen(Color.FromArgb(220, 255, 230, 160), 1f)) g.DrawPath(pen, p);
+        DrawStar(g, cr.X + 11, cr.Y + 11, 5f, Color.FromArgb(255, 220, 110), true);
+        Txt(g, chip, fS, Color.FromArgb(255, 235, 170), new RectangleF(cr.X + 18, cr.Y, cr.Width - 18, cr.Height), sfCM);
+        using (var pen = new Pen(Color.FromArgb(230, 255, 255, 255), 3.5f))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+            int ax = R.Right - 34 + (hot ? 4 : 0), ay = R.Y + R.Height / 2;
+            g.DrawLines(pen, new Point[] { new Point(ax - 6, ay - 12), new Point(ax + 6, ay), new Point(ax - 6, ay + 12) });
+        }
+        using (var p = RA(R, 14)) using (var pen = new Pen(Color.FromArgb(hot ? 255 : 170, c1), hot ? 2.6f : 1.6f)) g.DrawPath(pen, p);
+    }
+
+    void OpenFeature(string key)
+    {
+        hovPlat = null;
+        if (key == "speedrun") { SetTab(2); OlSetSub(7); }
+        else { olPTab = 3; olFeed.Clear(); olFeedNext = 0; SetTab(2); OlSetSub(1); }
+        Invalidate();
+    }
+
+    void SrMedalRing(Graphics g, Rectangle av, int rank, string cs)
+    {
+        Color mc = rank == 1 ? SrGold : (rank == 2 ? SrSilver : SrBronze);
+        using (var pen = new Pen(mc, 4f)) g.DrawEllipse(pen, Rectangle.Inflate(av, 5, 5));
+    }
+
+    void DrawSrRow(Graphics g, Rectangle row, int rank, Dictionary<string, object> d)
+    {
+        string u = Js.S(d, "u") ?? "?", cs = Js.S(d, "cs");
+        OlCard(g, row);
+        bool hot = row.Contains(mouse);
+        if (hot) using (var p = RA(row, 8)) using (var b = new SolidBrush(Color.FromArgb(14, tint))) g.FillPath(b, p);
+        Txt(g, "#" + rank, fB, cSub, new RectangleF(row.X + 12, row.Y, 46, row.Height), sfCM);
+        var av = new Rectangle(row.X + 64, row.Y + 11, 42, 42);
+        OlDrawAvC(g, av, u, cs);
+        int nx = row.X + 122;
+        if (CosmGet(cs, "text") >= 0) CosmText(g, u, fB, CosmGet(cs, "text"), new RectangleF(nx, row.Y + 8, 220, 22), sfLM);
+        else Txt(g, u, fB, cText, new RectangleF(nx, row.Y + 8, 220, 22), sfLM);
+        int uw = Math.Min(220, (int)g.MeasureString(u, fB).Width) + 8;
+        OlTagPills(g, Js.S(d, "tg"), nx + uw, row.Y + 10);
+        var pbs = Js.A(d, "pb");
+        string best = "";
+        if (pbs.Count > 0) { var b0 = pbs[0] as Dictionary<string, object>; if (b0 != null) best = (Js.S(b0, "g") ?? "") + " · " + (Js.S(b0, "c") ?? "") + "  " + SrTime(Dbl(b0, "t")) + "  (#" + Js.N(b0, "p") + ")"; }
+        Txt(g, best, fS, cSub, new RectangleF(nx, row.Y + 34, row.Width - 122 - 130, 20), sfLM);
+        Txt(g, Js.N(d, "s") + " pts", fB, SrGold, new RectangleF(row.Right - 120, row.Y, 106, row.Height), sfRM);
+        string pu = u;
+        OlAdd(row, delegate { OlGoProfile(pu); });
+    }
+
+    void DrawOlSpeedrun(Graphics g, Rectangle a)
+    {
+        int w = Math.Min(860, a.Width - 40), x = OlColX(a, w), y = a.Y + 16 - olSy;
+        // bandeau
+        var hero = new Rectangle(x, y, w, 118);
+        using (var p = RA(hero, 14))
+        {
+            using (var br = new LinearGradientBrush(hero, Color.FromArgb(150, 90, 20), Color.FromArgb(24, 30, 70), 15f)) g.FillPath(br, p);
+            using (var pen = new Pen(Color.FromArgb(200, SrGold), 1.6f)) g.DrawPath(pen, p);
+        }
+        var stc = g.Save();
+        using (var clip = RA(hero, 14)) g.SetClip(clip, CombineMode.Intersect);
+        using (var b = new SolidBrush(Color.FromArgb(24, 255, 255, 255))) g.FillEllipse(b, hero.Right - 200, hero.Y - 80, 300, 300);
+        float spn = 0f; int sel = Environment.TickCount - olSrAnimT0;
+        if (sel >= 0 && sel < 1700) { float tt = sel / 1700f, ee = 1f - (1f - tt) * (1f - tt) * (1f - tt); spn = 360f * 5f * (1f - ee); Kick(); Invalidate(); }
+        DrawFeatureIcon(g, new Rectangle(hero.X + 22, hero.Y + 15, 88, 88), true, SrGold, spn);
+        g.Restore(stc);
+        Txt(g, "Speedrun", fH, Color.White, new RectangleF(hero.X + 130, hero.Y + 12, w - 160, 36), sfLM);
+        Txt(g, "Le classement de la communauté, avec les temps de speedrun.com.", fS, Color.FromArgb(235, 255, 255, 255), new RectangleF(hero.X + 130, hero.Y + 52, w - 160, 54), sfLW);
+        y += 132;
+        // onglets
+        string[] tn = { "Classement", "Par jeu", "Mon compte" };
+        int px0 = x;
+        for (int ti = 0; ti < 3; ti++)
+        {
+            int pw = (int)g.MeasureString(tn[ti], fB).Width + 32;
+            var pr = new Rectangle(px0, y, pw, 32);
+            bool on = olSrView == ti;
+            using (var pp = RA(pr, 16)) using (var pb = new SolidBrush(on ? SrGold : Color.FromArgb(30, tint))) g.FillPath(pb, pp);
+            Txt(g, tn[ti], fB, on ? Color.FromArgb(40, 30, 0) : cText, pr, sfCM);
+            int tj = ti;
+            OlAdd(pr, delegate { olSrView = tj; olSy = 0; });
+            px0 += pw + 8;
+        }
+        OlBtn(g, new Rectangle(x + w - 120, y, 120, 32), "Actualiser", delegate { OlSrDrop(); OlLoadSr(true); }, false);
+        y += 46;
+        if (olSrMsg != null) { Txt(g, olSrMsg, fN, Gold, new RectangleF(x, y, w, 24), sfLM); y += 30; }
+        if (olSrView == 2) y = DrawSrAccount(g, x, y, w);
+        else if (olSrTop.Count == 0)
+        {
+            var ec = new Rectangle(x, y, w, 110);
+            OlCard(g, ec);
+            Txt(g, olSrBusy ? "Chargement du classement…" : "Aucun speedrunner validé pour l'instant. Sois le premier : lie ton compte speedrun.com dans « Mon compte ».", fN, cSub, new RectangleF(ec.X + 20, ec.Y, ec.Width - 40, ec.Height), sfCM);
+            y += 122;
+        }
+        else if (olSrView == 0)
+        {
+            int n3 = Math.Min(3, olSrTop.Count);
+            int cw3 = (w - 24) / 3;
+            int[] order = n3 >= 3 ? new int[] { 1, 0, 2 } : (n3 == 2 ? new int[] { 1, 0 } : new int[] { 0 });
+            int baseY = y + 214;
+            for (int oi = 0; oi < order.Length; oi++)
+            {
+                int ri = order[oi];
+                var d = olSrTop[ri];
+                int hh = ri == 0 ? 204 : 178;
+                var cd = new Rectangle(x + oi * (cw3 + 12), baseY - hh, cw3, hh);
+                Color mc = ri == 0 ? SrGold : (ri == 1 ? SrSilver : SrBronze);
+                using (var p = RA(cd, 12))
+                {
+                    using (var br = new LinearGradientBrush(cd, Mix(mc, Color.Black, 0.55f), Mix(mc, Color.Black, 0.86f), 90f)) g.FillPath(br, p);
+                    using (var pen = new Pen(Color.FromArgb(220, mc), cd.Contains(mouse) ? 2.6f : 1.6f)) g.DrawPath(pen, p);
+                }
+                string u = Js.S(d, "u") ?? "?", cs = Js.S(d, "cs");
+                var av = new Rectangle(cd.X + cd.Width / 2 - 34, cd.Y + 22, 68, 68);
+                if (CosmGet(cs, "ring") < 0) SrMedalRing(g, av, ri + 1, cs);
+                OlDrawAvC(g, av, u, cs);
+                var badge = new Rectangle(cd.X + cd.Width / 2 - 14, av.Bottom - 6, 28, 22);
+                using (var p = RA(badge, 11)) using (var b = new SolidBrush(mc)) g.FillPath(b, p);
+                Txt(g, (ri + 1).ToString(), fB, Color.FromArgb(40, 30, 0), badge, sfCM);
+                if (CosmGet(cs, "text") >= 0) CosmText(g, u, fB, CosmGet(cs, "text"), new RectangleF(cd.X + 6, av.Bottom + 22, cd.Width - 12, 22), sfCM);
+                else Txt(g, u, fB, Color.White, new RectangleF(cd.X + 6, av.Bottom + 22, cd.Width - 12, 22), sfCM);
+                Txt(g, Js.N(d, "s") + " pts", fB, mc, new RectangleF(cd.X + 6, av.Bottom + 44, cd.Width - 12, 20), sfCM);
+                var pbs = Js.A(d, "pb");
+                if (pbs.Count > 0)
+                {
+                    var b0 = pbs[0] as Dictionary<string, object>;
+                    if (b0 != null) Txt(g, (Js.S(b0, "g") ?? "") + " · " + SrTime(Dbl(b0, "t")), fS, Color.FromArgb(220, 255, 255, 255), new RectangleF(cd.X + 8, av.Bottom + 64, cd.Width - 16, 20), sfCM);
+                }
+                string pu = u;
+                OlAdd(cd, delegate { OlGoProfile(pu); });
+            }
+            y = baseY + 16;
+            for (int i = 3; i < olSrTop.Count; i++)
+            {
+                var row = new Rectangle(x, y, w, 64);
+                if (row.Bottom >= olView.Y && row.Y <= olView.Bottom) DrawSrRow(g, row, i + 1, olSrTop[i]);
+                y += 72;
+            }
+            Txt(g, "Score : 100 pts pour une 1re place mondiale, moins ensuite.", fS, cSub, new RectangleF(x, y + 4, w, 36), sfLW);
+            y += 44;
+        }
+        else
+        {
+            // « Par jeu » : les jeux présents dans le classement, puis les meilleurs temps de la communauté
+            var cnt = new Dictionary<string, int>();
+            foreach (var d in olSrTop) foreach (object po in Js.A(d, "pb")) { var pd = po as Dictionary<string, object>; if (pd == null) continue; string gn = Js.S(pd, "g") ?? ""; int c0; cnt.TryGetValue(gn, out c0); cnt[gn] = c0 + 1; }
+            var games = new List<string>(cnt.Keys);
+            games.Sort(delegate (string p, string q) { int r = cnt[q].CompareTo(cnt[p]); return r != 0 ? r : string.Compare(p, q, StringComparison.OrdinalIgnoreCase); });
+            if (games.Count > 0 && (olSrGame == null || !cnt.ContainsKey(olSrGame))) olSrGame = games[0];
+            int gx = x, gy = y;
+            for (int i = 0; i < games.Count && i < 24; i++)
+            {
+                string gn = games[i];
+                int gw = Math.Min(260, (int)g.MeasureString(gn, fS).Width + 22);
+                if (gx + gw > x + w) { gx = x; gy += 34; }
+                var gr = new Rectangle(gx, gy, gw, 28);
+                bool on = gn == olSrGame;
+                using (var pp = RA(gr, 14)) using (var pb = new SolidBrush(on ? SrGold : Color.FromArgb(34, tint))) g.FillPath(pb, pp);
+                Txt(g, gn, fS, on ? Color.FromArgb(40, 30, 0) : cText, gr, sfCM);
+                string gk = gn;
+                OlAdd(gr, delegate { olSrGame = gk; });
+                gx += gw + 6;
+            }
+            y = gy + 44;
+            var cats = new Dictionary<string, List<KeyValuePair<double, string[]>>>();
+            foreach (var d in olSrTop)
+                foreach (object po in Js.A(d, "pb"))
+                {
+                    var pd = po as Dictionary<string, object>;
+                    if (pd == null || (Js.S(pd, "g") ?? "") != olSrGame) continue;
+                    string cn = Js.S(pd, "c") ?? "?";
+                    List<KeyValuePair<double, string[]>> lst;
+                    if (!cats.TryGetValue(cn, out lst)) { lst = new List<KeyValuePair<double, string[]>>(); cats[cn] = lst; }
+                    lst.Add(new KeyValuePair<double, string[]>(Dbl(pd, "t"), new string[] { Js.S(d, "u") ?? "?", Js.N(pd, "p").ToString(), Js.S(d, "cs") ?? "" }));
+                }
+            var cl = new List<string>(cats.Keys);
+            cl.Sort(delegate (string p, string q) { return cats[q].Count.CompareTo(cats[p].Count); });
+            foreach (string cn in cl)
+            {
+                var lst = cats[cn];
+                lst.Sort(delegate (KeyValuePair<double, string[]> p, KeyValuePair<double, string[]> q) { return p.Key.CompareTo(q.Key); });
+                Txt(g, olSrGame + "  ·  " + cn, fT, cText, new RectangleF(x, y, w, 28), sfLM); y += 34;
+                for (int i = 0; i < lst.Count && i < 10; i++)
+                {
+                    var row = new Rectangle(x, y, w, 46);
+                    if (row.Bottom >= olView.Y && row.Y <= olView.Bottom)
+                    {
+                        OlCard(g, row);
+                        Color mc = i == 0 ? SrGold : (i == 1 ? SrSilver : (i == 2 ? SrBronze : cSub));
+                        Txt(g, "#" + (i + 1), fB, mc, new RectangleF(row.X + 12, row.Y, 44, row.Height), sfCM);
+                        OlDrawAvC(g, new Rectangle(row.X + 62, row.Y + 7, 32, 32), lst[i].Value[0], lst[i].Value[2]);
+                        Txt(g, lst[i].Value[0], fB, cText, new RectangleF(row.X + 106, row.Y, 260, row.Height), sfLM);
+                        Txt(g, "#" + lst[i].Value[1] + " sur speedrun.com", fS, cSub, new RectangleF(row.Right - 330, row.Y, 190, row.Height), sfRM);
+                        Txt(g, SrTime(lst[i].Key), fB, SrGold, new RectangleF(row.Right - 140, row.Y, 126, row.Height), sfRM);
+                        string pu = lst[i].Value[0];
+                        OlAdd(row, delegate { OlGoProfile(pu); });
+                    }
+                    y += 52;
+                }
+                y += 10;
+            }
+            if (cl.Count == 0) { Txt(g, "Aucun temps pour ce jeu.", fN, cSub, new RectangleF(x, y, w, 30), sfLM); y += 36; }
+            Txt(g, "Meilleurs temps des membres validés.", fS, cSub, new RectangleF(x, y, w, 24), sfLM); y += 30;
+        }
+        olMax = Math.Max(0, y + olSy - a.Bottom + 24);
+    }
+
+    int DrawSrAccount(Graphics g, int x, int y, int w)
+    {
+        var sr = OwnSr();
+        long st = sr != null ? Js.N(sr, "st") : 0;
+        var card = new Rectangle(x, y, w, st == 2 ? 190 : 210);
+        OlCard(g, card);
+        Txt(g, "Ton compte speedrun.com", fT, cText, new RectangleF(card.X + 18, card.Y + 10, card.Width - 36, 28), sfLM);
+        if (st == 0)
+        {
+            Txt(g, "Entre ton pseudo speedrun.com. Après validation, tes records apparaissent ici.", fS, cSub, new RectangleF(card.X + 18, card.Y + 42, card.Width - 36, 60), sfLW);
+            OlFld(g, new Rectangle(card.X + 18, card.Y + 118, card.Width - 190, 38), 15, "Pseudo speedrun.com", false);
+            OlBtn(g, new Rectangle(card.Right - 160, card.Y + 118, 142, 38), "Envoyer", delegate { OlSrLink(OlVal(15).Trim()); }, true);
+            Txt(g, "speedrun.com/users/TonPseudo", fS, cSub, new RectangleF(card.X + 18, card.Y + 166, card.Width - 36, 20), sfLM);
+        }
+        else if (st == 1)
+        {
+            Txt(g, "Demande envoyée pour « " + (Js.S(sr, "n") ?? "?") + " ». Elle est en attente de validation : tu apparaîtras au classement dès qu'elle sera acceptée.", fN, cText, new RectangleF(card.X + 18, card.Y + 46, card.Width - 36, 60), sfLW);
+            OlBtn(g, new Rectangle(card.X + 18, card.Y + 124, 160, 36), "Annuler la demande", delegate { OlSrLink(""); }, false);
+        }
+        else
+        {
+            Txt(g, "Compte validé : " + (Js.S(sr, "n") ?? "?") + "  ·  " + Js.N(sr, "s") + " pts  ·  " + Js.A(sr, "pb").Count + " records", fN, SrGold, new RectangleF(card.X + 18, card.Y + 46, card.Width - 36, 24), sfLM);
+            Txt(g, "Dernière mise à jour : " + (Js.N(sr, "at") > 0 ? OlAgo(Js.N(sr, "at")) : "jamais") + ". Les temps se mettent à jour automatiquement (au plus toutes les 6 h) ; tu peux forcer la mise à jour.", fS, cSub, new RectangleF(card.X + 18, card.Y + 76, card.Width - 36, 40), sfLW);
+            OlBtn(g, new Rectangle(card.X + 18, card.Y + 126, 190, 36), "Actualiser mes temps", delegate { OlSrRefreshNow(true); }, true);
+            OlBtn(g, new Rectangle(card.X + 218, card.Y + 126, 130, 36), "Délier", delegate { OlSrLink(""); }, false);
+        }
+        return y + card.Height + 14;
+    }
+
+    // records sur le profil
+    int DrawProfSr(Graphics g, Dictionary<string, object> P, int x, int y, int w, bool self)
+    {
+        Dictionary<string, object> sr = P.ContainsKey("sr") ? P["sr"] as Dictionary<string, object> : null;
+        if (sr == null || Js.N(sr, "st") != 2)
+        {
+            if (!self) return y;
+            var c0 = new Rectangle(x, y, w, 70);
+            OlCard(g, c0);
+            Txt(g, sr != null ? "Demande speedrun.com en attente de validation." : "Speedrunner ? Lie ton compte speedrun.com pour afficher tes records ici.", fN, cSub, new RectangleF(c0.X + 18, c0.Y, c0.Width - 190, c0.Height), sfLM);
+            OlBtn(g, new Rectangle(c0.Right - 160, c0.Y + 17, 142, 36), "Speedrun", delegate { olSrView = 2; OlSetSub(7); }, true);
+            return y + 82;
+        }
+        var pbs = Js.A(sr, "pb");
+        int n = Math.Min(6, pbs.Count);
+        var sc = new Rectangle(x, y, w, 84 + n * 34);
+        OlCard(g, sc);
+        using (var p = RA(sc, 8)) using (var pen = new Pen(Color.FromArgb(120, SrGold), 1.2f)) g.DrawPath(pen, p);
+        Txt(g, "Speedrun", fT, SrGold, new RectangleF(sc.X + 18, sc.Y + 10, 200, 28), sfLM);
+        Txt(g, "speedrun.com/" + (Js.S(sr, "n") ?? "?") + "  ·  " + Js.N(sr, "s") + " pts  ·  " + pbs.Count + " records", fS, cSub, new RectangleF(sc.X + 18, sc.Y + 42, sc.Width - 190, 20), sfLM);
+        OlBtn(g, new Rectangle(sc.Right - 168, sc.Y + 14, 150, 30), "Classement", delegate { olSrView = 0; OlSetSub(7); }, false);
+        for (int i = 0; i < n; i++)
+        {
+            var pd = pbs[i] as Dictionary<string, object>; if (pd == null) continue;
+            int ry = sc.Y + 72 + i * 34;
+            long pl = Js.N(pd, "p");
+            Color mc = pl == 1 ? SrGold : (pl == 2 ? SrSilver : (pl == 3 ? SrBronze : Color.FromArgb(120, tint)));
+            var mr = new Rectangle(sc.X + 18, ry + 3, 36, 24);
+            using (var p = RA(mr, 12)) using (var b = new SolidBrush(mc)) g.FillPath(b, p);
+            Txt(g, "#" + pl, fS, pl <= 3 ? Color.FromArgb(40, 30, 0) : Color.White, mr, sfCM);
+            Txt(g, (Js.S(pd, "g") ?? "?") + "  ·  " + (Js.S(pd, "c") ?? ""), fN, cText, new RectangleF(sc.X + 64, ry, sc.Width - 64 - 150, 30), sfLM);
+            Txt(g, SrTime(Dbl(pd, "t")), fB, SrGold, new RectangleF(sc.Right - 140, ry, 124, 30), sfRM);
+            string ru = Js.S(pd, "u");
+            if (!string.IsNullOrEmpty(ru)) OlAdd(new Rectangle(sc.X + 10, ry, sc.Width - 20, 30), delegate { OlOpenLink(ru); });
+        }
+        return y + sc.Height + 12;
+    }
+
+    // ---------- mods ----------
+    const string ModsLegal = "Avertissement : PLauncher n'héberge, ne distribue et ne vérifie aucun mod ni aucun fichier. Les publications, images et liens appartiennent à leurs auteurs, seuls responsables de leur contenu et du respect des droits d'auteur et des conditions d'utilisation des jeux concernés. PLauncher n'est affilié à aucun éditeur de jeux. Télécharge et installe un mod à tes propres risques : il peut être contraire aux règles d'un jeu (sanctions possibles, bannissement en ligne) ou contenir des programmes dangereux. Ne partage jamais de fichiers piratés ou protégés. Pour signaler un contenu, contacte l'administrateur.";
+
+    int DrawModsHeader(Graphics g, int x, int y, int w)
+    {
+        var hero = new Rectangle(x, y, w, 96);
+        using (var p = RA(hero, 14))
+        {
+            using (var br = new LinearGradientBrush(hero, Color.FromArgb(110, 60, 200), Color.FromArgb(24, 30, 90), 15f)) g.FillPath(br, p);
+            using (var pen = new Pen(Color.FromArgb(200, 176, 120, 255), 1.6f)) g.DrawPath(pen, p);
+        }
+        var stc = g.Save();
+        using (var clip = RA(hero, 14)) g.SetClip(clip, CombineMode.Intersect);
+        using (var b = new SolidBrush(Color.FromArgb(24, 255, 255, 255))) g.FillEllipse(b, hero.Right - 180, hero.Y - 80, 280, 280);
+        DrawFeatureIcon(g, new Rectangle(hero.X + 20, hero.Y + 10, 76, 76), false, Color.White);
+        g.Restore(stc);
+        Txt(g, "Mods de la communauté", fH, Color.White, new RectangleF(hero.X + 112, hero.Y + 10, w - 130, 34), sfLM);
+        Txt(g, "Créations, captures et liens des moddeurs.", fS, Color.FromArgb(235, 255, 255, 255), new RectangleF(hero.X + 112, hero.Y + 48, w - 130, 40), sfLW);
+        y += 106;
+        int th = OlTextH(g, ModsLegal, fS, w - 36);
+        var lg = new Rectangle(x, y, w, th + 24);
+        using (var p = RA(lg, 10))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(26, 255, 190, 60))) g.FillPath(b, p);
+            using (var pen = new Pen(Color.FromArgb(150, 255, 190, 60), 1f)) g.DrawPath(pen, p);
+        }
+        Txt(g, ModsLegal, fS, cText, new RectangleF(lg.X + 18, lg.Y + 12, lg.Width - 36, th + 4), sfLW);
+        return y + lg.Height + 12;
+    }
+
+    void OlPickModImage()
+    {
+        if (olModImgs.Count >= 3) { olPostMsg = "3 images au maximum par publication."; return; }
+        using (var d = new OpenFileDialog())
+        {
+            d.Title = "Ajouter une image (3 maximum)";
+            d.Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
+            if (d.ShowDialog() != DialogResult.OK) return;
+            try
+            {
+                byte[] jp = OlJpeg(d.FileName);
+                if (jp == null || jp.Length > 400 * 1024) { olPostMsg = "Image trop lourde même après réduction."; return; }
+                olModImgs.Add(jp);
+            }
+            catch { olPostMsg = "Image illisible."; }
+        }
+    }
+
+    void OlUploadMod(int i, List<string> keys, Action<string> send)
+    {
+        OlRaw("PUT", "/v1/media", olModImgs[i], "application/octet-stream", null, delegate (int sc, byte[] bytes)
+        {
+            var jo = bytes == null ? null : Js.Parse(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+            string key = Js.S(jo, "key");
+            if (sc != 200 || key == null) { olBusy = false; olPostMsg = OlErr(sc, jo); Invalidate(); return; }
+            keys.Add(key);
+            if (i + 1 < olModImgs.Count) OlUploadMod(i + 1, keys, send);
+            else { olModKeys = keys.GetRange(1, keys.Count - 1); send(keys[0]); }
+        });
+    }
+
+    static string OlHost(string u) { try { return new Uri(u).Host; } catch { return u; } }
+
+    void OlOpenModLink(string url)
+    {
+        try
+        {
+            Uri u;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https") return;
+            string msg = "Tu vas quitter PLauncher pour ouvrir un lien externe :\n\n" + u.Host + "\n" + url + "\n\n" +
+                "PLauncher ne vérifie pas ce lien ni les fichiers qu'il contient et n'est pas responsable de son contenu. Un mod peut être contraire aux règles d'un jeu ou contenir des programmes dangereux : continue à tes propres risques.\n\nOuvrir le lien ?";
+            if (MessageBox.Show(msg, "Lien externe - PLauncher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Process.Start(u.AbsoluteUri);
+        }
+        catch { }
+    }
+
 }
