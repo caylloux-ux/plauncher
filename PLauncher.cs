@@ -366,7 +366,7 @@ partial class Canvas : Control
     public static bool IsImg(string f)
     {
         var x = Path.GetExtension(f).ToLowerInvariant();
-        return x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".bmp" || x == ".ico" || x == ".gif";
+        return x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".jpe" || x == ".jfif" || x == ".tif" || x == ".tiff" || x == ".bmp" || x == ".ico" || x == ".gif";
     }
 
     static string Dur(long s)
@@ -4399,7 +4399,7 @@ partial class Canvas
     {
         using (var d = new OpenFileDialog())
         {
-            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif|Tous les fichiers|*.*");
+            d.Filter = ImgFilter();
             d.Title = Lang.T("Image de fond");
             if (d.ShowDialog() == DialogResult.OK) SetBg(d.FileName);
         }
@@ -10220,7 +10220,7 @@ partial class Canvas
 
     void ExtTick(object o, EventArgs e)
     {
-        if (!perfOn || apps.Count == 0) return;
+        if (apps.Count == 0) return;    // détecte aussi les jeux lancés sans PLauncher (temps de jeu, lancements, performances)
         try
         {
             var want = new Dictionary<string, List<App>>(StringComparer.OrdinalIgnoreCase);
@@ -10255,11 +10255,26 @@ partial class Canvas
                             p.SynchronizingObject = this;
                             extPids[pid] = true;
                             keep = true;
-                            PerfStart(ap, p);
+                            long t0 = DateTime.UtcNow.Ticks;
+                            try { long st = p.StartTime.ToUniversalTime().Ticks; long me0 = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks; if (st < me0) st = me0; if (st > 0 && st < t0) t0 = st; } catch { }   // jamais avant le démarrage de PLauncher : pas de double comptage
+                            long now0 = DateTime.UtcNow.Ticks;
+                            if (now0 - ap.LastRun > 90L * TimeSpan.TicksPerSecond) { ap.Launches++; BotEvent("play", 1); }
+                            if (ap.FirstRun == 0) ap.FirstRun = t0;
+                            ap.LastRun = now0;
+                            ap.Runs++;
+                            MarkLaunch(ap);
+                            if (perfOn) PerfStart(ap, p);
+                            RankAll(); Save(); Invalidate();
                             p.Exited += (s2, ev2) =>
                             {
                                 extPids.Remove(pid);
-                                PerfEnd(ap);
+                                long t1 = DateTime.UtcNow.Ticks;
+                                ap.PlaySec += Math.Max(0, (t1 - t0) / TimeSpan.TicksPerSecond);
+                                LogPlay(ap, t0, t1);
+                                BotEvent("session", (int)Math.Max(0, (t1 - t0) / TimeSpan.TicksPerSecond));
+                                if (ap.Runs > 0) ap.Runs--;
+                                if (perfOn) PerfEnd(ap);
+                                RankAll(); Save();
                                 Invalidate();
                                 try { pp.Dispose(); } catch { }
                             };
@@ -15620,7 +15635,7 @@ partial class Canvas
         using (var d = new OpenFileDialog())
         {
             d.Title = Lang.T("Choisis ta photo de profil");
-            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.gif;*.bmp");
+            d.Filter = ImgFilter();
             if (d.ShowDialog() != DialogResult.OK) return;
             path = d.FileName;
         }
@@ -15907,7 +15922,7 @@ partial class Canvas
         using (var d = new OpenFileDialog())
         {
             d.Title = Lang.T("Ajouter une photo (3 par jour, 1 par heure)");
-            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif");
+            d.Filter = ImgFilter();
             if (d.ShowDialog() != DialogResult.OK) return;
             try
             {
@@ -17169,7 +17184,7 @@ partial class Canvas
         using (var d = new OpenFileDialog())
         {
             d.Title = Lang.T("Choisis ta bannière de profil");
-            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif");
+            d.Filter = ImgFilter();
             if (d.ShowDialog() != DialogResult.OK) return;
             path = d.FileName;
         }
@@ -18937,21 +18952,31 @@ partial class Canvas
         return y + lg.Height + 12;
     }
 
+    static string ImgFilter()
+    {
+        return "Images (JPG, PNG, GIF, BMP)|*.jpg;*.jpeg;*.jpe;*.jfif;*.png;*.gif;*.bmp;*.tif;*.tiff|JPG|*.jpg;*.jpeg;*.jpe;*.jfif|PNG|*.png|" + (Lang.En ? "All files" : "Tous les fichiers") + "|*.*";
+    }
+
     void OlPickModImage()
     {
         if (olModImgs.Count >= 3) { olPostMsg = "3 images au maximum par publication."; return; }
         using (var d = new OpenFileDialog())
         {
             d.Title = Lang.T("Ajouter une image (3 maximum)");
-            d.Filter = Lang.T("Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif");
+            d.Filter = ImgFilter();
+            d.Multiselect = true;
             if (d.ShowDialog() != DialogResult.OK) return;
-            try
+            foreach (string fn in d.FileNames)
             {
-                byte[] jp = OlJpeg(d.FileName);
-                if (jp == null || jp.Length > 400 * 1024) { olPostMsg = "Image trop lourde même après réduction."; return; }
-                olModImgs.Add(jp);
+                if (olModImgs.Count >= 3) { olPostMsg = "3 images au maximum par publication."; break; }
+                try
+                {
+                    byte[] jp = OlJpeg(fn);
+                    if (jp == null || jp.Length > 400 * 1024) { olPostMsg = "Image trop lourde même après réduction."; continue; }
+                    olModImgs.Add(jp);
+                }
+                catch { olPostMsg = "Image illisible."; }
             }
-            catch { olPostMsg = "Image illisible."; }
         }
     }
 
@@ -19013,10 +19038,12 @@ partial class Canvas
     }
 
     // appelé avec la version indiquée par la synchro : un téléchargement seulement si elle a changé
+    bool sbTried;
     void SbCheck(long bv)
     {
         SbLoadDisk();
-        if (sbBusy || bv == sbV) return;
+        if (sbBusy || (bv == sbV && sbTried)) return;
+        sbTried = true;      // une vérification par session même si la version locale semble à jour
         SbFetch();
     }
 
